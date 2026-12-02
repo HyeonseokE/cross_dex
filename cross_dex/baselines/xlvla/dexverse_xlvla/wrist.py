@@ -1,5 +1,9 @@
 """Hand-common wrist representation: world pose of the hand's CANONICAL frame (dexverse_xlvla.hands).
 
+XLVLA_WRIST_CONVENTION=v1 (2026-12-02): the DexVerse common wrist convention instead (wrist_v1.json; DexVerse
+docs/wrist_convention.md): frame W = arm mounting face, x fingertips, z palm side, the vector is [W world position - home
+position, 6D of home rotation^-1 * W rotation], i.e. the dataset columns *.wrist_v1_rot6d. Use it for every new run.
+
 Two spaces per hand, both in the action-term joint order (= LeRobot ``observation.state`` / ``action`` names):
   joints  q: the six virtual wrist joint positions (``observation.state[:6]``),
   actions a: the env's absolute joint-position action terms, q = offset + scale * a (``action[:6]``; DexVerse uses the
@@ -41,7 +45,7 @@ def from_rot6d(x: np.ndarray) -> np.ndarray:
 
 
 class Wrist:
-    def __init__(self, calib: dict, canon_root_to_canonical: np.ndarray, mount_point=None):
+    def __init__(self, calib: dict, canon_root_to_canonical: np.ndarray, mount_point=None, v1: dict | None = None):
         if "action_joints" not in calib:
             raise ValueError("old wrist calibration without the action map; re-run measure_wrist.py")
         self.S = [_se3(np.asarray(w), np.asarray(v)) for w, v in calib["screws"]]          # chain order
@@ -49,6 +53,14 @@ class Wrist:
         self.Cinv = np.linalg.inv(np.asarray(canon_root_to_canonical, dtype=np.float64))
         if mount_point is not None:   # wrist origin = this point of the root-link frame (arm mounting face), axes stay canonical
             self.Cinv[:3, 3] = np.asarray(mount_point, dtype=np.float64)
+        self.home = None
+        if v1 is not None:   # DexVerse common wrist convention v1: frame W of the root link, pose relative to the home pose
+            self.Cinv = np.eye(4)
+            w, x, y, z = v1["rot"]
+            self.Cinv[:3, :3] = Rotation.from_quat([x, y, z, w]).as_matrix()
+            self.Cinv[:3, 3] = np.asarray(v1["point"], dtype=np.float64)
+            w, x, y, z = v1["home_rot"]
+            self.home = (np.asarray(v1["home_pos"], dtype=np.float64), Rotation.from_quat([x, y, z, w]).as_matrix())
         self.perm = [calib["chain_joints"].index(n) for n in calib["action_joints"]]       # action dim -> chain index
         self.scale = np.asarray(calib["action_scale"], dtype=np.float64)
         self.offset = np.asarray(calib["action_offset"], dtype=np.float64)
@@ -60,7 +72,11 @@ class Wrist:
         t = np.eye(4)
         for s, x in zip(self.S, qc):
             t = t @ expm(s * x)
-        return t @ self.M @ self.Cinv
+        t = t @ self.M @ self.Cinv
+        if self.home is not None:   # wrist value: world position - home position, home rotation^-1 * world rotation
+            t[:3, 3] = t[:3, 3] - self.home[0]
+            t[:3, :3] = self.home[1].T @ t[:3, :3]
+        return t
 
     def joints(self, a: np.ndarray) -> np.ndarray:
         return self.offset + self.scale * np.asarray(a, dtype=np.float64)
@@ -113,5 +129,16 @@ def load_wrists(calib_json: str, models: dict, mount: str = "") -> dict:
     if mount:
         print(f"[wrist] origin = arm mounting face ({mount})", flush=True)
     calib = json.load(open(calib_json))
+    if os.environ.get("XLVLA_WRIST_CONVENTION", "") == "v1":
+        # DexVerse common wrist convention v1 (wrist_v1.json, DexVerse docs/wrist_convention.md): the same numbers as the
+        # dataset columns action.wrist_v1_rot6d / observation.state.wrist_v1_rot6d, computed here from the raw wrist joints
+        # with the measured calibration, so datasets recorded before those columns existed can be used as they are.
+        if mount:
+            raise ValueError("XLVLA_WRIST_CONVENTION=v1 and a wrist mount file are two different wrist origins; set one")
+        tab = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "wrist_v1.json")))
+        print("[wrist] DexVerse common wrist convention v1 (W = arm mounting face, x fingertips, z palm side; relative to home)", flush=True)
+        return {h: Wrist(calib[h], models[h].canon.numpy(),
+                         v1={**tab[h], "home_pos": tab["_home_pos"], "home_rot": tab["_home_rot"]})
+                for h in models if h in calib}
     mp = {h: v["point"] for h, v in json.load(open(mount)).items() if not h.startswith("_")} if mount else {}
     return {h: Wrist(calib[h], models[h].canon.numpy(), mp[h] if mount else None) for h in models if h in calib}

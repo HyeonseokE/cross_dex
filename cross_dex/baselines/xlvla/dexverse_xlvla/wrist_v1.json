@@ -1,0 +1,98 @@
+{
+ "_doc": "DexVerse common wrist convention v1 (DexVerse docs/wrist_convention.md, robot_agents/wrist_convention.py; generated from that table 2026-12-02, do not edit by hand). Per hand: the wrist frame W in the hand root-link frame (the URDF root of dexverse_xlvla.hands): point = arm mounting face (m), rot = W orientation (w, x, y, z); W x = fingertips, z = palm side, y = z x x. Wrist value = W world position - home_pos, home_rot^-1 * R_W.",
+ "_home_pos": [
+  -0.25,
+  0.0,
+  0.8
+ ],
+ "_home_rot": [
+  0.0,
+  1.0,
+  0.0,
+  0.0
+ ],
+ "shadow": {
+  "point": [
+   -0.24701,
+   0.0,
+   0.01
+  ],
+  "rot": [
+   0.0,
+   1.0,
+   0.0,
+   0.0
+  ],
+  "root_link": "z_rotation_link"
+ },
+ "allegro": {
+  "point": [
+   0.0,
+   0.0,
+   -0.095
+  ],
+  "rot": [
+   0.0,
+   0.707106781,
+   0.0,
+   0.707106781
+  ],
+  "root_link": "base_link"
+ },
+ "inspire": {
+  "point": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "rot": [
+   0.0,
+   0.707106781,
+   0.0,
+   0.707106781
+  ],
+  "root_link": "hand_root"
+ },
+ "leap": {
+  "point": [
+   0.00199,
+   0.002,
+   0.01
+  ],
+  "rot": [
+   0.0,
+   1.0,
+   0.0,
+   0.0
+  ],
+  "root_link": "base_link"
+ },
+ "sharpa": {
+  "point": [
+   0.0,
+   0.0,
+   -0.0295
+  ],
+  "rot": [
+   0.0,
+   0.707106781,
+   0.0,
+   0.707106781
+  ],
+  "root_link": "right_hand_C_MC"
+ },
+ "wuji": {
+  "point": [
+   0.0,
+   0.0,
+   -0.009
+  ],
+  "rot": [
+   0.0,
+   0.707106781,
+   0.0,
+   0.707106781
+  ],
+  "root_link": "right_palm_link"
+ }
+}
