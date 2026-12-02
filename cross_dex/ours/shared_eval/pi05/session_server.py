@@ -130,7 +130,46 @@ class Session(Base):
             self.conn.recv()
 
 
+if cfg.get("wrist_f") and not cfg.get("bimanual"):
+    # ours (2026-11-25): the policy's wrist is the f-common wrist of wrist_pairs/f_common.py (training sets of make_dataset_f.py).
+    # State: observed mounting-face wrist + observed finger angles -> EE_common. Action: EE_common + the finger angles decoded
+    # from the same action (incl. residual_fix) -> mounting-face wrist -> wrist joints (the baseline's IK, warm start as before).
+    import sys
+    sys.path.insert(0, cfg["wrist_f"]["code"])
+    from f_common import FCommon
+
+    class Session(Session):
+        def __init__(self, c):
+            super().__init__(c)
+            assert os.environ.get("XLVLA_WRIST_MOUNT"), "wrist_f needs XLVLA_WRIST_MOUNT (mounting-face wrist origin)"
+            self.fc = FCommon(c["wrist_f"], {self.hand: self.m})
+            print(f"[session] wrist_f {c['wrist_f']['f']} ({self.hand}) {self.fc.fit[self.hand]}", flush=True)
+
+        def _fingers(self, q):  # joint angles in the evaluator's order -> clamped model angles (rad), as in the training sets
+            qn = self.m.angles_to_normalized(_torch.tensor(q[None, :len(self.names)][:, self.idx], dtype=_torch.float32)).clamp(-1, 1)
+            return self.fc.angles(self.hand, qn)
+
+        def _state(self, q):
+            s = super()._state(q)
+            s[:9] = self.fc.to_common(self.hand, s[None, :9].astype(np.float64), self._fingers(q))[0]
+            return s
+
+        def act(self, message):
+            shape, dtype, data = message["observation.state"]
+            q = np.frombuffer(data, dtype=dtype).reshape(shape).astype(np.float64)
+            act = super().act(message).astype(np.float64)       # fingers decoded; its wrist came from reading EE_common as X
+            ee = np.asarray(self.log["policy_out"][-1], np.float64)[None, :9]
+            x = self.fc.from_common(self.hand, ee, self._fingers(act))
+            act[:6] = self.wrist.actions_from_vec(x, q_init=q[:6])[0]
+            self.log["action"][-1] = act
+            return act.astype(np.float32)
+
+
 policy = Session(cfg)
+if cfg.get("hand_prompt"):   # ours (2026-11-25): policies trained with the hand's name in the prompt (wrist_pairs/make_dataset_hand.py)
+    from dexverse_xlvla.pi05.v3_dataset import hand_prompt
+    policy.prompt = hand_prompt(policy.prompt, cfg["hand"])
+    print(f"[session] prompt: {policy.prompt!r}", flush=True)
 
 
 class Timing:

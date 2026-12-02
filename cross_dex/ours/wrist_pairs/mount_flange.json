@@ -1,0 +1,51 @@
+{
+ "_doc": "Arm mounting face of each hand as a point of the DexVerse hand root-link frame (metres), manufacturer hand-side face, arm-specific adapters excluded. 2026-11-24.",
+ "shadow": {
+  "point": [
+   -0.24701,
+   0.0,
+   0.01
+  ],
+  "source": "forearm origin = UR flange (shadow-robot sr_interface srhand_ur.urdf.xacro, sr_common forearm_e/hand_e xacro); DexVerse drops forearm and WRJ1/WRJ2, taken at 0"
+ },
+ "inspire": {
+  "point": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "source": "dex-urdf rm75_inspire: arm last link frame = base"
+ },
+ "sharpa": {
+  "point": [
+   0.0,
+   0.0,
+   -0.0295
+  ],
+  "source": "sharpa-robotics/sharpa-urdf-usd-xml right_sharpa_wave_with_flange.urdf: flange -> wrist 0.5 mm -> right_hand_C_MC 29 mm"
+ },
+ "wuji": {
+  "point": [
+   0.0,
+   0.0,
+   -0.009
+  ],
+  "source": "wuji-description right_palm_link mesh bottom (no mount link in the official URDF; adapters excluded)"
+ },
+ "allegro": {
+  "point": [
+   0.0,
+   0.0,
+   -0.095
+  ],
+  "source": "allegro_hand_ros_v4 palm_link_z 0.095 / dex-urdf wrist link"
+ },
+ "leap": {
+  "point": [
+   0.00199,
+   0.002,
+   0.01
+  ],
+  "source": "dex-urdf leap_hand base link (virtual; no official arm mount transform)"
+ }
+}

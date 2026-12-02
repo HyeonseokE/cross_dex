@@ -40,7 +40,18 @@ TELEOP_TASKS = {"Grasp bleach": "Dexverse-GraspBleach-v0", "Grasp pan": "Dexvers
                 "Bimanual lift tray": "Dexverse-BimanualLiftTray-v0", "Bimanual lift carton": "Dexverse-BimanualLiftCarton-v0"}
 
 
+HAND_TAG = " | hand="     # ours (2026-11-25, wrist adaptation): task strings "<task> | hand=<hand>" (wrist_pairs/make_dataset_hand.py)
+
+
+def hand_prompt(prompt: str, hand: str) -> str:
+    """Task sentence with the hand's name, for policies that get the hand identity through the prompt."""
+    return f"{prompt} with the {hand} hand"
+
+
 def task_prompt(task: str) -> str:
+    if HAND_TAG in task:
+        base, hand = task.split(HAND_TAG)
+        return hand_prompt(task_prompt(base), hand)
     if task in TELEOP_TASKS:
         return PROMPTS[TELEOP_TASKS[task]]
     for k, v in PROMPTS.items():

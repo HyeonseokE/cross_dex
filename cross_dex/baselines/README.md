@@ -29,3 +29,8 @@ codes/dexverse/robot_clip/dexverse_lad   ->  ../../cross_dex/cross_dex/baselines
 - `xlvla/dexverse_xlvla/dexjoco_urdf/`(DexJoCo-X MuJoCo 모델에서 만든 운동학 URDF, 메쉬 없음)는 git에 있다 (2026-11-15 f120824, README에 제3자 라이선스 고지).
 - 평가 모델 공유(DP·pi0.5, 옛 `lerobot_dp_shared/`)는 2026-11-16 `../ours/shared_eval/`로 옮겼다 (우리 평가 방식, 재현 아님).
 - **여기에는 재현과 DexVerse·DexJoCo-X 적용만 둔다.** 우리 손실·구조는 `../ours/`에서 이 코드를 상속하거나 `train_cam.Hooks`, `train_latent.main(parser, trainer_cls, setup)`으로 붙인다 (2026-11-16 사용자 지시). 재현 코드의 기본 동작은 바꾸지 않는다.
+
+## lerobot_pi05/ — DexJoCo-X LeRobot pi0.5 (2026-11-26~27)
+
+- `dexjoco_serve.py` + `dexjoco_eval.sh` (+ `dexjoco_resume.py`): LeRobot pi0.5 체크포인트를 DexJoCo-X 공식 평가기로 평가 (관절 정책 `--layout single_right32|ego_interleave32`, XL-VLA 손가락 `--fingers xlvla --layout single_right38|ego_interleave38`).
+- XL-VLA 손가락 pi0.5 (2026-11-27): `dexjoco_xlvla.py` (잠재 변환·서버 토큰 배치), `dexjoco_actuator_joints.{py,json}` (actuator → 관절 이름, MuJoCo에서), `dexjoco_xlvla_data.py` (학습 데이터), `make_base_dexjoco_pi05.py`, `train_dexjoco_pi05.{py,sh}` (동료 관절 비교군 학습 코드를 팔당 폭 W로 일반화), `dexjoco_xlvla_replay.py` (학습 전 재생 확인). 설명·차이: bw2 `experiments/bw2/RSS2027/comparison/dexjoco-pi05/README.md`.

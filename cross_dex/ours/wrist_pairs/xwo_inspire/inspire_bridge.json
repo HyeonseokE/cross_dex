@@ -1,0 +1,61 @@
+{
+ "mimic": {
+  "thumb_intermediate_joint": [
+   "thumb_proximal_pitch_joint",
+   1.334,
+   0.0
+  ],
+  "thumb_distal_joint": [
+   "thumb_proximal_pitch_joint",
+   0.667,
+   0.0
+  ],
+  "index_intermediate_joint": [
+   "index_proximal_joint",
+   1.06399,
+   -0.04545
+  ],
+  "middle_intermediate_joint": [
+   "middle_proximal_joint",
+   1.06399,
+   -0.04545
+  ],
+  "ring_intermediate_joint": [
+   "ring_proximal_joint",
+   1.06399,
+   -0.04545
+  ],
+  "pinky_intermediate_joint": [
+   "pinky_proximal_joint",
+   1.06399,
+   -0.04545
+  ]
+ },
+ "root_to_palm_body": [
+  [
+   -0.9999999999968409,
+   2.5138371008789283e-06,
+   -5.181265633178649e-09,
+   6.470060552681459e-10
+  ],
+  [
+   5.1655131194490445e-09,
+   -6.266269522461541e-06,
+   -0.999999999980367,
+   -8.8467932377413e-11
+  ],
+  [
+   -2.5138371332687774e-06,
+   -0.9999999999772072,
+   6.266269509467204e-06,
+   1.7847782985680335e-09
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "fit_res_mm": 8.037481669879925e-06
+}

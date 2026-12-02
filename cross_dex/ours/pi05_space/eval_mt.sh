@@ -19,8 +19,30 @@ RUN=ours-pi05-6hand-mt-goal-$TAG; REPO=pi05-6hand-mt-goal-$TAG; EXP=$TAG-mt-bs32
 # TAG=xl (2026-11-24): the XL-VLA baseline pi0.5 multitask policy and its 6-hand VAE (for ours' residual module on the XL space)
 [ $TAG = xl ] && { RUN=xlvla-pi05-6hand-mt-goal; REPO=pi05-6hand-mt-goal; EXP=vae6-mt-bs32$SFX; }
 if [ -n "${DIAG:-}" ]; then RUN=ours-pi05-6hand-mt-goal-diag-$TAG; REPO=pi05-6hand-mt-goal-diag-$TAG; EXP=$TAG-mt-diag-bs32$SFX; KIND=mt-diag
+  # TAG=xl DIAG=1 (2026-11-25): the XL-VLA baseline diagonal policy (HF Dexverse-CSI/xlvla-pi05 diagonal/pi05_XL/checkpoint/19999)
+  [ $TAG = xl ] && { RUN=xlvla-pi05-6hand-mt-goal-diag; REPO=pi05-6hand-mt-goal-diag; EXP=vae6-mt-diag-bs32$SFX; }
 elif [ -n "${ZS_TASK:-}" ]; then k=${ZS_TASK,,}; RUN=ours-pi05-$k-no-shadow-$TAG; REPO=pi05-$k-no-shadow-$TAG; EXP=$TAG-5hand-5k; STEP=4999
   KIND=zs-$k; TASKS=Dexverse-$ZS_TASK-v0; fi
+# WF=<fdexo|fdexofull|...> (2026-11-25, wrist adaptation ablation): policies of train_mt.sh WF=... (f-common wrist on the arm
+# mounting face). The sessions convert the wrist with the same f (shared_eval/pi05/session_server.py wrist_f); needs
+# $WS/checkpoints/dexverse/wrist_f/{xwo, f6_*.pt}. Run slug pi05-<tag>-<WF>-mt[-diag][-<TASK_TAG>]-r<rep>.
+if [ -n "${WF:-}" ]; then
+  [ -n "${ZS_TASK:-}" ] && { echo "WF: multitask / DIAG only"; exit 2; }
+  V=; [ -n "${DIAG:-}" ] && V=-diag
+  RUN=ours-pi05-6hand-mt-goal$V-$TAG-$WF; REPO=pi05-6hand-mt-goal$V-$TAG-$WF; EXP=$TAG-$WF-mt$V-bs32$SFX
+  WP=$WS/codes/cross_dex/cross_dex/ours/wrist_pairs; WFD=$WS/checkpoints/dexverse/wrist_f
+  declare -A FM=([fplay]=f6_play.pt [fdexo]=f6_dexo.pt [fdexofull]=f6_dexo_full.pt)
+  case $WF in
+    gp|gph)   # wrist origin = demo grasp point (grasp_point.json), no f; gph: hand name in the prompt (hand-specific wrist orientation)
+      export XLVLA_WRIST_MOUNT=$WP/grasp_point.json; [ $WF = gph ] && export HAND_PROMPT=true ;;
+    *)        # f-common wrist on the arm mounting face
+      export XLVLA_WRIST_MOUNT=$WP/mount_flange.json
+      export WRIST_F_JSON="{\"code\": \"$WP\", \"xwo\": \"$WFD/xwo\", \"f\": \"$WFD/${FM[$WF]}\", \"bridge\": \"$WP/xwo_inspire/inspire_bridge.json\", \"mount\": \"$WP/mount_flange.json\"}"
+      ls $WFD/xwo $WFD/${FM[$WF]} >/dev/null || { echo "missing wrist_f inputs"; exit 1; } ;;
+  esac
+fi
+# TASK_TAG=<name> (2026-11-25): an evaluation of other tasks of the same policy (TASKS=...) gets its own run dir (slug ...-$KIND-<name>-...)
+[ -n "${TASK_TAG:-}" ] && KIND=$KIND-$TASK_TAG
 NCELL=$(( $(echo $TASKS | tr ',' '\n' | wc -l) * 6 ))
 SERVER=${SERVER:-$(find $WS/experiments -mindepth 1 -maxdepth 1 -type d ! -name '_*' ! -name '.*' -printf '%f\n' | head -1)}
 declare -A SPACE=([ea]="E-a xlvla-local-pair-allegrofix" [eh]="E-h xlvla-local-pair-inspire60-hn" [e2c]="E2c xlvla-local-pair-staged-cont60k" [xl]="XL-VLA-6hand-VAE -")
@@ -40,14 +62,14 @@ COMMIT=$(git -C $WS/codes/cross_dex rev-parse --short HEAD 2>/dev/null || echo ê
 mkdir -p $WS/logs/pi05_ours
 
 for rep in $REPS; do
-  slug=pi05-$TAG-$KIND-goal-ueps-r$rep$SFX${RFX:-}
+  slug=pi05-$TAG-$KIND-goal-ueps-r$rep$SFX${RFX:-}; [ -n "${WF:-}" ] && slug=pi05-$TAG-$WF-$KIND-r$rep$SFX${RFX:-}
   export R=$(ls -d $B/*_${SERVER}_$slug 2>/dev/null | tail -1) NOISE_SEED=$rep
   if [ -n "$R" ] && [ "$(cat $R/eval/QUEUE_DONE 2>/dev/null)" = ok ]; then echo "$slug: done, skipped"; continue; fi
   if [ -z "$R" ]; then
     R=$B/$(date -u -d "+9 hours" +%Y%m%d-%H%M%S)_${SERVER}_$slug; mkdir -p $R/logs
     cat > $R/meta.json <<JSON
 {"run_id": "$(basename $R)", "project": "pi05-space-mt-eval", "server": "$SERVER", "agent": "claude-code", "eval_repeat": $rep,
- "command": "TAG=$TAG${DIAG:+ DIAG=$DIAG}${ZS_TASK:+ ZS_TASK=$ZS_TASK}${RESID_FIX_DIR:+ RESID_FIX_DIR=$RESID_FIX_DIR} SEED=$SEED REPS=$rep GPU=$GPU WORKERS=$WORKERS bash cross_dex/ours/pi05_space/eval_mt.sh -> eval_shared.sh (NOISE=episode NOISE_SEED=$rep, EPS 0-29, MAX_STEPS 1500)",
+ "wrist_f": "${WF:-}", "command": "TAG=$TAG${WF:+ WF=$WF}${DIAG:+ DIAG=$DIAG}${ZS_TASK:+ ZS_TASK=$ZS_TASK}${RESID_FIX_DIR:+ RESID_FIX_DIR=$RESID_FIX_DIR} SEED=$SEED REPS=$rep GPU=$GPU WORKERS=$WORKERS bash cross_dex/ours/pi05_space/eval_mt.sh -> eval_shared.sh (NOISE=episode NOISE_SEED=$rep, EPS 0-29, MAX_STEPS 1500)",
  "seed": $SEED, "latent_space": "$LSD",
  "policy_ckpt": "$CK", "residual_fix_dir": "${RESID_FIX_DIR:-}", "git_repo": "HyeonseokE/cross_dex", "git_commit": "$COMMIT", "git_dirty": null, "docker_image": null,
  "start_time": "$(date -u -d "+9 hours" +%Y-%m-%dT%H:%M:%S+09:00)", "end_time": null, "status": "running"}

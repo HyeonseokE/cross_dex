@@ -33,6 +33,15 @@ OPENPI_PY=${XLVLA_OPENPI_PYTHON:-/workspace/envs/dexverse/openpi/bin/python}
 POLICY=$(readlink -f $CK)
 WANT=$(echo $EPS | tr , '\n' | wc -l)
 [ -n "$DRY" ] || mkdir -p $R/logs $R/eval/final
+# one manager per run and GPU (2026-11-26 p1: the same evaluation was started twice; both wrote shared_gpu$GPU.pid, each took the
+# other's server for a dead one and restarted it every minute). A second start on the same run and GPU ends here.
+if [ -z "$DRY" ]; then
+  MP=$R/logs/manager_gpu$GPU.pid; old=$(cat $MP 2>/dev/null)
+  if [ -n "$old" ] && [ "$old" != $$ ] && grep -qa "eval_shared.sh" /proc/$old/cmdline 2>/dev/null; then
+    echo "[eval-shared] manager pid $old already runs this run on GPU $GPU ($R): this start does nothing" >&2; exit 0
+  fi
+  echo $$ > $MP
+fi
 log() { [ -n "$DRY" ] && { echo "[log] $*"; return; }; echo "[eval-shared $(date -u -d '+9 hours' +%m-%d\ %H:%M)] $*" >> $R/logs/eval_shared.log; }
 n_ep() { python3 -c "import json,sys; m=json.load(open(sys.argv[1])); print(m['num_episodes'], sum(e['success'] for e in m['episodes']))" $1/metrics.json 2>/dev/null || echo "0 0"; }
 want() { cat $1/want 2>/dev/null || echo $WANT; }
@@ -45,6 +54,14 @@ SERVER_CMD=(env -u LD_PRELOAD -u CONDA_PREFIX PYTHONPATH=$XLVLA XLA_PYTHON_CLIEN
   $OPENPI_PY $HERE/openpi_server.py --ckpt $POLICY --run ${PI05_RUN:?} --repo_id ${PI05_REPO:?} --action_dim ${PI05_ADIM:?}
   ${PI05_MAXTOK:+--max_token_len $PI05_MAXTOK} --noise $NOISE --seed ${NOISE_SEED:-0} --precompile $PRECOMPILE
   --gather_ms $GATHER_MS --max_batch $MAX_BATCH --port $PORT --log $R/logs/shared_gpu$GPU.jsonl --exit_with_pid $$)
+# SHARED_SERVER=lerobot (2026-11-26): the checkpoint is a LeRobot PI05Policy folder (lerobot_server.py, lerobot-pi05 venv) instead
+# of an openpi step dir; same protocol, so sessions and cells are unchanged (PI05_RUN / PI05_REPO are only written to server.json).
+if [ "${SHARED_SERVER:-openpi}" = lerobot ]; then
+  SERVER_CMD=(env -u LD_PRELOAD -u CONDA_PREFIX -u PYTHONPATH CUDA_VISIBLE_DEVICES=$GPU HF_HOME=/workspace/.cache/huggingface HF_HUB_OFFLINE=1
+    ${LEROBOT_PI05_PYTHON:-/workspace/envs/dexverse/lerobot-pi05/bin/python} $HERE/lerobot_server.py --ckpt $POLICY
+    --noise $NOISE --seed ${NOISE_SEED:-0} --gather_ms $GATHER_MS --max_batch $MAX_BATCH --port $PORT
+    --log $R/logs/shared_gpu$GPU.jsonl --exit_with_pid $$)
+fi
 start_server() {
   ( cd $XLVLA && exec "${SERVER_CMD[@]}" ) < /dev/null >> $R/logs/shared_gpu$GPU.log 2>&1 &
   echo $! > $R/logs/shared_gpu$GPU.pid
@@ -57,7 +74,7 @@ server_json() {  # task hand -> the baseline's server.json (same keys as eval_mt
   if [ -n "${BIMANUAL:-}" ]; then
     echo "{\"mode\": \"$MODE\", \"bimanual\": true, \"hand\": \"$h\", \"task\": \"$t\", \"policy_ckpt\": \"$POLICY\", \"run\": \"${PI05_RUN:?}\", \"repo_id\": \"${PI05_REPO:?}\", \"action_dim\": ${PI05_ADIM:?}, \"max_token_len\": ${PI05_MAXTOK:?}, \"latent_ckpt\": \"$LATENT\", \"latent_ckpt_left\": \"${LATENT_LEFT:-}\", \"lad_ckpt\": \"${LAD_CKPT:-}\", \"lad_ckpt_left\": \"${LAD_CKPT_LEFT:-}\", \"wrist\": \"$WRIST_DIR/wrist_calib_$t.json\", \"replan\": ${REPLAN:-10}, \"log_dir\": $ld}"
   else
-    echo "{\"mode\": \"$MODE\", \"hand\": \"$h\", \"task\": \"$t\", \"policy_ckpt\": \"$POLICY\", \"run\": \"${PI05_RUN:?}\", \"repo_id\": \"${PI05_REPO:?}\", \"action_dim\": ${PI05_ADIM:?}, \"latent_ckpt\": \"$LATENT\", \"lad_ckpt\": \"${LAD_CKPT:-}\", \"wrist\": \"$WRIST_DIR/wrist_calib_$t.json\", \"replan\": ${REPLAN:-10}, \"residual_fix\": \"${RESID_FIX_DIR:+$RESID_FIX_DIR/$t.pt}\", \"log_dir\": $ld}"
+    echo "{\"mode\": \"$MODE\", \"hand\": \"$h\", \"task\": \"$t\", \"policy_ckpt\": \"$POLICY\", \"run\": \"${PI05_RUN:?}\", \"repo_id\": \"${PI05_REPO:?}\", \"action_dim\": ${PI05_ADIM:?}, \"latent_ckpt\": \"$LATENT\", \"lad_ckpt\": \"${LAD_CKPT:-}\", \"wrist\": \"$WRIST_DIR/wrist_calib_$t.json\", \"replan\": ${REPLAN:-10}, \"residual_fix\": \"${RESID_FIX_DIR:+$RESID_FIX_DIR/$t.pt}\", \"wrist_f\": ${WRIST_F_JSON:-null}, \"hand_prompt\": ${HAND_PROMPT:-false}, \"log_dir\": $ld}"
   fi
 }
 

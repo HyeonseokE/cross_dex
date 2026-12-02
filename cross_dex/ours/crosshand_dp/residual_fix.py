@@ -9,6 +9,9 @@ all 50, so the module is fitted on the same demos the DP saw.
 tasks, then evaluated on --task); when --task is not among them, all of --task's episodes count as held out.
 --other_task_hands h1,h2 (2026-11-25, composition/diagonal models): only these hands use --train_tasks (their demos of
 --task are unseen by the policy, so f_h must not see them either); the other hands are fitted on --task as usual.
+--holdout_all (2026-11-25, one module per hand for all tasks the policy was trained on): the --holdout episodes of
+every training task are left out (not only --task's) and the json also reports the held-out error per task
+("holdout_by_task"); with --train_tasks = all tasks this gives a task-independent f_h (pi05_space/make_rfix_all.sh).
 Output file has the layout of cross_dex.ours.diag.decoder_fix (so its `build` and diag/pkl_replay.sh `fixed` also work).
 
   cd /workspace/codes/dexverse/DexLatent && PYTHONPATH=/workspace/codes/cross_dex python -m \
@@ -34,6 +37,7 @@ def main():
     ap.add_argument("--train_tasks", default="", help="comma list; default = --task")
     ap.add_argument("--other_task_hands", default="", help="comma list: only these hands use --train_tasks (others: --task)")
     ap.add_argument("--holdout", default="45-49")
+    ap.add_argument("--holdout_all", action="store_true", help="hold out --holdout episodes of every training task")
     ap.add_argument("--steps", type=int, default=20000)
     ap.add_argument("--out", required=True)
     ap.add_argument("--json", default="")
@@ -60,9 +64,17 @@ def main():
             qtr = [v for k, v in dq.items() if k not in hold]; qte = torch.cat([v for k, v in dq.items() if k in hold])
         else:
             qtr = []; qte = torch.cat(list(dq.values()))
-        for t in tt:
-            if t != a.task:
-                qtr += list(demo_q(tr, t, h)[1].values())
+        byt = {}
+        if a.holdout_all:
+            qtr = []; qte = []
+            for t in tt:
+                d = dq if t == a.task else demo_q(tr, t, h)[1]
+                qtr += [v for k, v in d.items() if k not in hold]; byt[t] = torch.cat([v for k, v in d.items() if k in hold])
+            qte = torch.cat(list(byt.values()))
+        else:
+            for t in tt:
+                if t != a.task:
+                    qtr += list(demo_q(tr, t, h)[1].values())
         qtr = torch.cat(qtr)
         ztr, str_ = encdec(tr, h, qtr); zte, ste = encdec(tr, h, qte)
         net = mlp(n).to(dev); opt = torch.optim.Adam(net.parameters(), 1e-3)
@@ -79,8 +91,13 @@ def main():
         out[h] = {"train_tasks": used[h], "train_frames": len(qtr), "holdout_frames": len(qte),
                   "train_tip_mm_before": float(tip_mm(M, qtr, str_).mean()), "train_tip_mm_after": float(tip_mm(M, qtr, ftr).mean()),
                   "holdout_tip_mm_before": float(tip_mm(M, qte, ste).mean()), "holdout_tip_mm_after": float(tip_mm(M, qte, fte).mean())}
+        for t, q in byt.items():
+            _z, _s = encdec(tr, h, q)
+            with torch.no_grad():
+                _f = (_s + net(_z)).clamp(-1, 1)
+            out[h].setdefault("holdout_by_task", {})[t] = {"frames": len(q), "tip_mm_before": float(tip_mm(M, q, _s).mean()), "tip_mm_after": float(tip_mm(M, q, _f).mean())}
         print(h, json.dumps({k: (round(v, 3) if isinstance(v, float) else v) for k, v in out[h].items()}), flush=True)
-    torch.save({"latent_ckpt": a.latent_ckpt, "pairs": None, "task": a.task, "train_tasks": a.train_tasks or a.task, "train_tasks_by_hand": used, "holdout": a.holdout, "hands": hands,
+    torch.save({"latent_ckpt": a.latent_ckpt, "pairs": None, "task": a.task, "train_tasks": a.train_tasks or a.task, "train_tasks_by_hand": used, "holdout": a.holdout, "holdout_all": a.holdout_all, "hands": hands,
                 "steps": a.steps, "kind": "self_residual_task",
                 "state_dicts": {h: nets[h].state_dict() for h in hands},
                 "dof": {h: tr.hand_models[h].dof_count() for h in hands}}, a.out)

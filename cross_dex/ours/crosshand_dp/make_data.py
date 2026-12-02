@@ -68,7 +68,7 @@ def main():
     for name, hands in SETS.items():
         MD.merge([f"{a.out}/{h}" for h in hands], f"{a.out}/{name}")
         json.dump({"task": TASK, "hands": list(hands), "space": a.space, "ckpt": a.ckpt, "wrist": a.wrist,
-                   "source_root": os.environ["XLVLA_TELEOP_ROOT"], "hand_onehot_order": list(HANDS) if joint else None,
+                   "source_root": os.environ["XLVLA_TELEOP_ROOT"], "wrist_mount": os.environ.get("XLVLA_WRIST_MOUNT", ""), "hand_onehot_order": list(HANDS) if joint else None,
                    "pad": PAD if joint else None},
                   open(f"{a.out}/{name}/meta/crosshand_cells.json", "w"), indent=1)
 

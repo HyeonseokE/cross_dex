@@ -6,13 +6,15 @@ Two spaces per hand, both in the action-term joint order (= LeRobot ``observatio
              joint default as offset and its own joint order per hand, e.g. Shadow rotation is [z, y, x]).
 Joints -> root link pose T(q) = exp(S_1 q_1)...exp(S_6 q_6) M in kinematic-chain order (screws, M and the action map
 measured in the simulator by measure_wrist.py) -> canonical frame pose T(q) inv(C), C = root -> canonical transform of
-the hand model. The inverse is damped Gauss-Newton, warm-started from the previous step.
+the hand model. With a mount file (load_wrists(mount=...)) the origin of that frame is moved to the hand's arm mounting face
+(a fixed point of the root link, axes unchanged). The inverse is damped Gauss-Newton, warm-started from the previous step.
 Policy-side vector: [x, y, z, r6d_0..r6d_5] (first two columns of the rotation matrix).
 """
 
 from __future__ import annotations
 
 import json
+import os
 
 import numpy as np
 from scipy.linalg import expm
@@ -39,12 +41,14 @@ def from_rot6d(x: np.ndarray) -> np.ndarray:
 
 
 class Wrist:
-    def __init__(self, calib: dict, canon_root_to_canonical: np.ndarray):
+    def __init__(self, calib: dict, canon_root_to_canonical: np.ndarray, mount_point=None):
         if "action_joints" not in calib:
             raise ValueError("old wrist calibration without the action map; re-run measure_wrist.py")
         self.S = [_se3(np.asarray(w), np.asarray(v)) for w, v in calib["screws"]]          # chain order
         self.M = np.asarray(calib["M"])
         self.Cinv = np.linalg.inv(np.asarray(canon_root_to_canonical, dtype=np.float64))
+        if mount_point is not None:   # wrist origin = this point of the root-link frame (arm mounting face), axes stay canonical
+            self.Cinv[:3, 3] = np.asarray(mount_point, dtype=np.float64)
         self.perm = [calib["chain_joints"].index(n) for n in calib["action_joints"]]       # action dim -> chain index
         self.scale = np.asarray(calib["action_scale"], dtype=np.float64)
         self.offset = np.asarray(calib["action_offset"], dtype=np.float64)
@@ -102,6 +106,12 @@ class Wrist:
         return np.concatenate([t[:3, 3] - target[:3, 3], w])
 
 
-def load_wrists(calib_json: str, models: dict) -> dict:
+def load_wrists(calib_json: str, models: dict, mount: str = "") -> dict:
+    """mount: json {hand: {"point": [x, y, z] in the root-link frame, ...}}; empty = pinch-point origin of the canonical frame.
+    XLVLA_WRIST_MOUNT=<json> sets it for every caller (dataset build, policy server, replay) so one run cannot mix the two origins."""
+    mount = mount or os.environ.get("XLVLA_WRIST_MOUNT", "")
+    if mount:
+        print(f"[wrist] origin = arm mounting face ({mount})", flush=True)
     calib = json.load(open(calib_json))
-    return {h: Wrist(calib[h], models[h].canon.numpy()) for h in models if h in calib}
+    mp = {h: v["point"] for h, v in json.load(open(mount)).items() if not h.startswith("_")} if mount else {}
+    return {h: Wrist(calib[h], models[h].canon.numpy(), mp[h] if mount else None) for h in models if h in calib}
