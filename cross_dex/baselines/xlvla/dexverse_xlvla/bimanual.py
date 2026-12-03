@@ -23,7 +23,7 @@ import numpy as np
 import torch
 
 from dexverse_xlvla import hands as H
-from dexverse_xlvla.wrist import Wrist
+from dexverse_xlvla.wrist import Wrist, v1_bimanual, v1_enabled
 
 SIDES = ("right", "left")
 PREFIX = {"right": ("right_", "rh_"), "left": ("left_", "lh_")}
@@ -94,7 +94,9 @@ class BimanualSpace:
                 raise ValueError(f"{hand} {s}: action dims without a model DoF: {[c['finger_joints'][i] for i in uncovered]}")
             if codecs is None and m.dof_count() > pad:
                 raise ValueError(f"{hand} {s}: {m.dof_count()} finger joints > pad {pad}")
-            self.side[s] = {"wrist": Wrist(c, m.canon.numpy()), "wdims": list(c["wrist_dims"]),
+            # XLVLA_WRIST_CONVENTION=v1: DexVerse common wrist convention (same numbers as the dataset's wrist_v1 columns)
+            v1 = v1_bimanual(hand, s, c) if v1_enabled() else None
+            self.side[s] = {"wrist": Wrist(c, m.canon.numpy(), v1=v1), "wdims": list(c["wrist_dims"]),
                             "cols": fd[idx].tolist(), "scale": sc[idx], "offset": of[idx], "rule": rule}
         self.k = int(codecs[SIDES[0]].dim) if codecs else pad
         if codecs and int(codecs[SIDES[1]].dim) != self.k:

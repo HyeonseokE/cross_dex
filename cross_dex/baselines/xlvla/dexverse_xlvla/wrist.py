@@ -122,6 +122,28 @@ class Wrist:
         return np.concatenate([t[:3, 3] - target[:3, 3], w])
 
 
+def v1_enabled() -> bool:
+    return os.environ.get("XLVLA_WRIST_CONVENTION", "") == "v1"
+
+
+def v1_bimanual(hand: str, side: str, calib_side: dict) -> dict:
+    """Wrist v1 data (Wrist(..., v1=...)) of one hand of floating_<hand>_bimanual: W in the root-link frame of that side's
+    calibration (measure_wrist_bimanual.py), from W in the calibration's simulator body (wrist_v1.json "bimanual")."""
+    tab = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "wrist_v1.json")))
+    bodies = tab["bimanual"][hand][side]["bodies"]
+    body = calib_side["body"]
+    if body not in bodies:
+        raise KeyError(f"{hand} {side}: wrist_v1.json has no W for the calibration body {body} (has {sorted(bodies)})")
+    t = np.eye(4)
+    w, x, y, z = bodies[body]["rot"]
+    t[:3, :3] = Rotation.from_quat([x, y, z, w]).as_matrix()
+    t[:3, 3] = bodies[body]["point"]
+    t = np.asarray(calib_side["body_from_root"], dtype=np.float64) @ t          # root link -> W
+    q = Rotation.from_matrix(t[:3, :3]).as_quat()
+    return {"point": t[:3, 3].tolist(), "rot": [float(q[3]), float(q[0]), float(q[1]), float(q[2])],
+            "home_pos": tab["_home_pos"], "home_rot": tab["_home_rot"]}
+
+
 def load_wrists(calib_json: str, models: dict, mount: str = "") -> dict:
     """mount: json {hand: {"point": [x, y, z] in the root-link frame, ...}}; empty = pinch-point origin of the canonical frame.
     XLVLA_WRIST_MOUNT=<json> sets it for every caller (dataset build, policy server, replay) so one run cannot mix the two origins."""

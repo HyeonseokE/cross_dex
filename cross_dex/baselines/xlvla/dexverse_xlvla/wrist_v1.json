@@ -94,5 +94,406 @@
    0.707106781
   ],
   "root_link": "right_palm_link"
+ },
+ "_doc_bimanual": "Bimanual robots (floating_<hand>_bimanual, generated 2026-12-03 from DexVerse robot_agents/wrist_convention.py and the simulator's body poses): per hand and side, W in the frame of each simulator body rigidly fixed to the palm. dexverse_xlvla.wrist.v1_bimanual composes the entry of the calibration's body with its body_from_root.",
+ "bimanual": {
+  "shadow": {
+   "right": {
+    "bodies": {
+     "rh_z_rotation_link": {
+      "point": [
+       -0.24701,
+       2e-06,
+       0.009998
+      ],
+      "rot": [
+       0.0,
+       1.0,
+       -3.1e-06,
+       3.1e-06
+      ]
+     },
+     "rh_palm": {
+      "point": [
+       -0.0,
+       0.01,
+       -0.24701
+      ],
+      "rot": [
+       0.5,
+       0.5,
+       -0.5,
+       0.5
+      ]
+     }
+    }
+   },
+   "left": {
+    "bodies": {
+     "lh_z_rotation_link": {
+      "point": [
+       -0.24701,
+       2e-06,
+       0.009998
+      ],
+      "rot": [
+       0.0,
+       1.0,
+       -3.1e-06,
+       3.1e-06
+      ]
+     },
+     "lh_palm": {
+      "point": [
+       -0.0,
+       0.01,
+       -0.24701
+      ],
+      "rot": [
+       0.5,
+       0.5,
+       -0.5,
+       0.5
+      ]
+     }
+    }
+   }
+  },
+  "allegro": {
+   "right": {
+    "bodies": {
+     "right_wrist_rot_z_link": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rot": [
+       0.0,
+       1.0,
+       0.0,
+       -1.8e-06
+      ]
+     },
+     "right_base_link": {
+      "point": [
+       -0.0,
+       0.0,
+       -0.095
+      ],
+      "rot": [
+       0.0,
+       0.7071068,
+       0.0,
+       0.7071068
+      ]
+     },
+     "right_palm": {
+      "point": [
+       0.0,
+       0.0,
+       -0.03
+      ],
+      "rot": [
+       0.0,
+       0.7071068,
+       0.0,
+       0.7071068
+      ]
+     },
+     "right_wrist": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rot": [
+       0.0,
+       0.7071068,
+       0.0,
+       0.7071068
+      ]
+     }
+    }
+   },
+   "left": {
+    "bodies": {
+     "left_wrist_rot_z_link": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rot": [
+       0.0,
+       1.0,
+       0.0,
+       -1.8e-06
+      ]
+     },
+     "left_base_link": {
+      "point": [
+       -0.0,
+       0.0,
+       -0.095
+      ],
+      "rot": [
+       0.0,
+       0.7071068,
+       0.0,
+       0.7071068
+      ]
+     },
+     "left_palm": {
+      "point": [
+       0.0,
+       0.0,
+       -0.03
+      ],
+      "rot": [
+       0.0,
+       0.7071068,
+       0.0,
+       0.7071068
+      ]
+     },
+     "left_wrist": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rot": [
+       0.0,
+       0.7071068,
+       0.0,
+       0.7071068
+      ]
+     }
+    }
+   }
+  },
+  "inspire": {
+   "right": {
+    "bodies": {
+     "right_wrist_rot_z_link": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rot": [
+       1.2e-06,
+       1.0,
+       3.1e-06,
+       -1.8e-06
+      ]
+     },
+     "right_hand_root": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rot": [
+       3.1e-06,
+       0.7071068,
+       1.3e-06,
+       0.7071068
+      ]
+     },
+     "right_hand_base_link": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rot": [
+       0.5,
+       0.5,
+       -0.5,
+       -0.5
+      ]
+     }
+    }
+   },
+   "left": {
+    "bodies": {
+     "left_wrist_rot_z_link": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rot": [
+       1.3e-06,
+       1.0,
+       -1e-07,
+       -1.9e-06
+      ]
+     },
+     "left_hand_root": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rot": [
+       9e-07,
+       0.7071068,
+       -1e-06,
+       0.7071067
+      ]
+     },
+     "left_hand_base_link": {
+      "point": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rot": [
+       -0.5,
+       -0.5,
+       0.5,
+       0.5
+      ]
+     }
+    }
+   }
+  },
+  "leap": {
+   "right": {
+    "bodies": {
+     "right_base": {
+      "point": [
+       -1e-06,
+       0.0,
+       0.0
+      ],
+      "rot": [
+       -0.0,
+       0.707109,
+       0.0,
+       0.7071046
+      ]
+     },
+     "right_palm_lower": {
+      "point": [
+       -0.098,
+       -0.038,
+       -0.0
+      ],
+      "rot": [
+       -0.0,
+       1.0,
+       0.0,
+       0.0
+      ]
+     }
+    }
+   },
+   "left": {
+    "bodies": {
+     "left_base": {
+      "point": [
+       -0.011501,
+       0.00143,
+       -0.00346
+      ],
+      "rot": [
+       -0.0,
+       0.707109,
+       0.0,
+       0.7071046
+      ]
+     },
+     "left_palm_lower_left": {
+      "point": [
+       -0.17346,
+       -0.05357,
+       0.0265
+      ],
+      "rot": [
+       -0.0,
+       1.0,
+       0.0,
+       -0.0
+      ]
+     }
+    }
+   }
+  },
+  "sharpa": {
+   "right": {
+    "bodies": {
+     "right_hand_C_MC": {
+      "point": [
+       0.0,
+       0.0,
+       -0.0295
+      ],
+      "rot": [
+       0.0,
+       0.7071068,
+       0.0,
+       0.7071068
+      ]
+     }
+    }
+   },
+   "left": {
+    "bodies": {
+     "left_hand_C_MC": {
+      "point": [
+       0.0,
+       -0.0,
+       -0.0295
+      ],
+      "rot": [
+       -0.0,
+       0.7071068,
+       -0.0,
+       0.7071068
+      ]
+     }
+    }
+   }
+  },
+  "wuji": {
+   "right": {
+    "bodies": {
+     "right_palm_link": {
+      "point": [
+       -0.0,
+       0.0,
+       -0.009
+      ],
+      "rot": [
+       -0.0,
+       0.7071068,
+       -0.0,
+       0.7071068
+      ]
+     }
+    }
+   },
+   "left": {
+    "bodies": {
+     "left_palm_link": {
+      "point": [
+       -0.0,
+       -0.0,
+       -0.00899
+      ],
+      "rot": [
+       0.0,
+       0.7071068,
+       0.0,
+       0.7071068
+      ]
+     }
+    }
+   }
+  }
  }
 }
