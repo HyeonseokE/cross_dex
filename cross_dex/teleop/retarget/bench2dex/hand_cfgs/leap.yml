@@ -21,6 +21,8 @@ retargeting:
   - middle_tip_head
   - ring_tip_head
   joint_limits_override:
+    # 2026-12-16: right thumb caps 12/14/15 raised to 1.6 (were 1.0/1.0/1.2, URDF 2.09/1.9/1.88): the thumb
+    # could not flex fully and sat at the cap (j14 72% of GraspTwoItems, j12 53% of GraspKettle)
     # 2026-10-29: abduction 0/4/8 unlocked to +-0.3 rad (Bench2Dex had [0,0]); the human spread enters the
     # joint-angle prior (angle_cfgs/leap.yml) so the optimiser does not splay the fingers on its own
     # 2026-10-28: MCP (1/5/9) may not hyperextend - DexPilot held them at -18 deg on the open hand
@@ -62,16 +64,16 @@ retargeting:
     - 1.2
     '12':
     - -0.35
-    - 1.0
+    - 1.6
     '13':
     - -0.47
     - 1.5
     '14':
     - 0
-    - 1.0
+    - 1.6
     '15':
     - 0
-    - 1.2
+    - 1.6
   right:
     urdf_path: xarm+leap/leap_hand_right.urdf
     articulation_prefix: multi_leap_r_
