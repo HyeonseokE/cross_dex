@@ -8,12 +8,7 @@ low_pass_alpha: 0.6
 # DexPilot (default teleop backend) adds lambda * sum (q - theta)^2 with theta = this joint map (see
 # bench2dex_finger_retargeter._install_prior); weights of the thumb and of a finger pinching the thumb are scaled
 # by pinch_scale between start_cm and full_cm so pinches close exactly. lambda 0 = plain DexPilot.
-# 2026-12-18: thumb CMC_FE barely moved (teleop 12-17: median 0.11-0.24 of -0.17..1.92; MCP_FE / CMC_AA did the
-# flexion, often at their limits). The prior's CMC_FE target (1.79 x thumb_cmc - 0.57) sat near 0.16. Now
-# 3.0 x thumb_cmc - 0.69 (human thumb_cmc 0.23..0.75 -> 0..1.56) with weight x6 on that joint. Offline replay of the
-# 10-26..29 glove recordings (4930 frames): CMC_FE p5..p95 -0.02..0.89 -> 0.04..1.26 (range use 58% -> 74%),
-# thumb-index pinch (human < 2 cm) robot tip distance median 1.6 -> 0.9 cm.
-prior: {lambda: 0.05, pinch_scale: 0.1, start_cm: 3.0, full_cm: 1.5, joint_weights: {right_thumb_CMC_FE: 6.0, left_thumb_CMC_FE: 6.0}}
+prior: {lambda: 0.05, pinch_scale: 0.1, start_cm: 3.0, full_cm: 1.5}
 pinch_blend: {fingers: [index, middle, ring], start_cm: 3.0, full_cm: 1.5}   # also the prior's pinch gate
 # policy 2026-10-28: the four fingers follow the human joint angles 1:1; the thumb is the position-based
 # DexPilot solution (dexpilot_joints), seeded from the angle posture every frame. No pinch blend.
@@ -39,7 +34,7 @@ right:
     right_pinky_PIP: {features: {little_pip: 1.0}, offset: 0.0, min: 0.0, max: 1.75}
     right_pinky_DIP: {features: {little_dip: 1.0}, offset: 0.0, min: 0.0, max: 1.4}
     right_pinky_CMC: {features: {}, offset: 0.0, min: 0.0, max: 0.26}
-    right_thumb_CMC_FE: {features: {thumb_cmc: 3.0}, offset: -0.69, min: -0.17, max: 1.92}   # 2026-12-18: was 1.79 / -0.57 (see prior note)
+    right_thumb_CMC_FE: {features: {thumb_cmc: 1.79}, offset: -0.57, min: -0.17, max: 1.92}   # thumb, joint map (fitted sign/offset 2026-10-28)
     right_thumb_CMC_AA: {features: {thumb_abd: -0.50}, offset: 0.30, min: -0.35, max: 0.35}   # thumb, joint map (fitted sign/offset 2026-10-28)
     right_thumb_MCP_FE: {features: {thumb_mcp: 0.50, thumb_ip: 0.25}, offset: 0.60, min: -0.52, max: 1.4}   # thumb, joint map (fitted sign/offset 2026-10-28)
     right_thumb_MCP_AA: {features: {}, offset: 0.0, min: -0.35, max: 0.35}   # thumb, joint map (fitted sign/offset 2026-10-28)
@@ -64,7 +59,7 @@ left:
     left_pinky_PIP: {features: {little_pip: 1.0}, offset: 0.0, min: 0.0, max: 1.75}
     left_pinky_DIP: {features: {little_dip: 1.0}, offset: 0.0, min: 0.0, max: 1.4}
     left_pinky_CMC: {features: {}, offset: 0.0, min: 0.0, max: 0.26}
-    left_thumb_CMC_FE: {features: {thumb_cmc: 3.0}, offset: -0.69, min: -0.17, max: 1.92}   # 2026-12-18: was 1.79 / -0.57 (see prior note)
+    left_thumb_CMC_FE: {features: {thumb_cmc: 1.79}, offset: -0.57, min: -0.17, max: 1.92}   # thumb, joint map (fitted sign/offset 2026-10-28)
     left_thumb_CMC_AA: {features: {thumb_abd: -0.50}, offset: 0.30, min: -0.35, max: 0.35}   # thumb, joint map (fitted sign/offset 2026-10-28)
     left_thumb_MCP_FE: {features: {thumb_mcp: 0.50, thumb_ip: 0.25}, offset: 0.60, min: -0.52, max: 1.4}   # thumb, joint map (fitted sign/offset 2026-10-28)
     left_thumb_MCP_AA: {features: {}, offset: 0.0, min: -0.35, max: 0.35}   # thumb, joint map (fitted sign/offset 2026-10-28)
