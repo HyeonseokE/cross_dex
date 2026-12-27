@@ -1,0 +1,95 @@
+{
+ "hand": "wuji2",
+ "task": "t37_scrub_bottle",
+ "note": "finger tip points of this hand in the frame of link4, read by the judge of the task in place of the author hand's (t37_predicate.install); the numbers used during collection",
+ "source": "scripted_collect/t37/t37_retarget_wuji2.json",
+ "source_sha256": "45a46b362841e1aad3afe377988a26bd6c16eae7373a83487f29e3d8d6d57a5a",
+ "right": {
+  "predicate_tip_offsets": {
+   "right_finger1_tip": [
+    "right_finger1_link4",
+    [
+     0.00034873344978232114,
+     -0.007854489334870332,
+     -0.028285357485191995
+    ]
+   ],
+   "right_finger2_tip": [
+    "right_finger2_link4",
+    [
+     -4.771666981062124e-11,
+     -0.006614845770467044,
+     -0.02379635376713988
+    ]
+   ],
+   "right_finger3_tip": [
+    "right_finger3_link4",
+    [
+     -4.771667090113555e-11,
+     -0.006614845770467043,
+     -0.023796353767139886
+    ]
+   ],
+   "right_finger4_tip": [
+    "right_finger4_link4",
+    [
+     -4.7716671074626466e-11,
+     -0.006614845770467044,
+     -0.023796353767139882
+    ]
+   ],
+   "right_finger5_tip": [
+    "right_finger5_link4",
+    [
+     -1.065154759287815e-10,
+     -0.006614845776959697,
+     -0.023796353773022267
+    ]
+   ]
+  }
+ },
+ "left": {
+  "predicate_tip_offsets": {
+   "left_finger1_tip": [
+    "left_finger1_link4",
+    [
+     -0.0003487334142501616,
+     0.007990251427872205,
+     -0.028247306720507404
+    ]
+   ],
+   "left_finger2_tip": [
+    "left_finger2_link4",
+    [
+     3.191628341488456e-11,
+     0.0066148457681523155,
+     -0.023796353765791436
+    ]
+   ],
+   "left_finger3_tip": [
+    "left_finger3_link4",
+    [
+     3.1916283811435215e-11,
+     0.006614845768152317,
+     -0.023796353765791436
+    ]
+   ],
+   "left_finger4_tip": [
+    "left_finger4_link4",
+    [
+     3.1916283786650796e-11,
+     0.006614845768152314,
+     -0.023796353765791436
+    ]
+   ],
+   "left_finger5_tip": [
+    "left_finger5_link4",
+    [
+     -9.566911510996485e-13,
+     0.006614845876070942,
+     -0.023796356286741257
+    ]
+   ]
+  }
+ }
+}

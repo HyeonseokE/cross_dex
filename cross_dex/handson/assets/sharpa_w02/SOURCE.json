@@ -1,0 +1,15 @@
+{
+  "upstream": "https://github.com/sharpa-robotics/sharpa-urdf-usd-xml",
+  "commit": "8007f8aba499373bf6cae0e5c2d8fd10148cae36",
+  "license": "Apache-2.0 (LICENSE.txt)",
+  "kept": [
+    "d01/ha2.0/d01-w-w02/mjcf/D01W-W02-T5-WF-FTX-01.xml",
+    "d01/mesh/visual/wave/w02/W02_R_meshes/*.STL (37, used by the W02 right hand)",
+    "d01/mesh/visual/wave/w02/W02_L_meshes/*.STL (37, used by the W02 left hand)"
+  ],
+  "local_files": {
+    "recorded_kinematics.json": "hand link transforms identified from Newton Sharpa W02 recordings (task 37 demo 53, task 47 demo 3); joints at child origin about +z, residual < 3e-7 rad",
+    "build_rokae_sharpa.py": "generates handson/handson/sim/envs/xmls/rokae_sharpa_{right,left}.xml",
+    "joint_ranges.json": "official vs widened joint ranges (range and ctrlrange) with recorded min/max and source task over the first 10 episodes of each of the 10 Newton Sharpa task tars (100 episodes)"
+  }
+}

@@ -1,0 +1,1075 @@
+diff --git a/handson/handson/eef52.py b/handson/handson/eef52.py
+index 2302174..922ccb9 100644
+--- a/handson/handson/eef52.py
++++ b/handson/handson/eef52.py
+@@ -21,13 +21,18 @@ def hand_indices(names, side):
+         raise ValueError('Invalid side or duplicate joint names')
+     prefix = 'r' if side == 'right' else 'l'
+     aliases = [f'{prefix}_thumb_{part}' for part in ('cmc_flex', 'cmc_abd', 'mcp', 'ip')]
+-    for digit in ('index', 'middle', 'ring', 'pinky'):
+-        aliases.extend(f'{prefix}_{digit}_finger_{part}'
++    for digit in ('index_finger', 'middle_finger', 'ring_finger', 'pinky'):
++        # crosshand: Wuji2 native names use "pinky_*", not "pinky_finger_*" (hand_specs._wuji_joint_names)
++        aliases.extend(f'{prefix}_{digit}_{part}'
+                        for part in ('mcp_flex', 'mcp_abd', 'pip', 'dip'))
++    # crosshand: Sharpa W02 native names (hand_specs._sharpa_joint_names), same EEF52 order.
++    sharpa = [f'{prefix}_sharpa_thumb_{part}' for part in ('cmc_fe', 'cmc_aa', 'mcp_fe', 'ip')]
++    for digit in ('index', 'middle', 'ring', 'pinky'):
++        sharpa.extend(f'{prefix}_sharpa_{digit}_{part}' for part in ('mcp_fe', 'mcp_aa', 'pip', 'dip'))
+     generic = [f'{side}_finger{f}_joint{j}' for f in range(1, 6) for j in range(1, 5)]
+     indices = []
+-    for canonical, anatomical in zip(generic, aliases):
+-        matches = [names.index(n) for n in (canonical, anatomical) if n in names]
++    for canonical, anatomical, native in zip(generic, aliases, sharpa):
++        matches = [names.index(n) for n in (canonical, anatomical, native) if n in names]
+         if len(matches) != 1:
+             raise ValueError(f'Missing/ambiguous control joint: {canonical}')
+         indices.append(matches[0])
+diff --git a/handson/handson/evaluation/native.py b/handson/handson/evaluation/native.py
+index 356b40e..483f9a0 100644
+--- a/handson/handson/evaluation/native.py
++++ b/handson/handson/evaluation/native.py
+@@ -30,7 +30,9 @@ def construct(task, seed=0, *, launch=True, selection=None, physics_backend="phy
+     from .task_contracts import load
+     contract = load(task, paper_variant) if physics_backend == "physx" else None
+     kwargs = dict(contract['constructor']) if contract else {}
+-    kwargs.update(seed=seed, randomize=True, image_obs=False, hand_type="wuji1",
++    kwargs.update(seed=seed, randomize=True, image_obs=False,
++                  # crosshand: hand selectable via CROSSHAND_HAND_TYPE (default wuji1 = paper setting; HANDSON_* vars are cleared by task_contracts.configure)
++                  hand_type=os.environ.get("CROSSHAND_HAND_TYPE", "wuji1"),
+                   headless=True, launch_isaac=launch, isaac_device="cuda:0", control_dt=1 / 30,
+                   wrist_camera_output_size=(848, 480))
+     if selection is not None:
+diff --git a/handson/handson/evaluation/readback.py b/handson/handson/evaluation/readback.py
+index 9c11b55..2806eb3 100644
+--- a/handson/handson/evaluation/readback.py
++++ b/handson/handson/evaluation/readback.py
+@@ -99,7 +99,20 @@ def verify_native_control(env, recorded):
+     actual_names = {}
+     for side, robot in env._robots.items():
+         names = list(robot.joint_names)
+-        require(names == layout[side]['names'], f'Native joint ordering differs: {side}')
++        hand_type = getattr(env, 'hand_type', 'wuji1')
++        if hand_type == 'wuji1':
++            require(names == layout[side]['names'], f'Native joint ordering differs: {side}')
++        else:
++            # crosshand: recorded layout is Wuji1. Arm joints must match in order; the hand
++            # joints must be exactly the selected hand's native set (command mapping is by name).
++            from handson.sim.envs.hand_specs import native_hand_joint_names
++            hand = set(native_hand_joint_names(hand_type, side))
++            wuji1_hand = set(native_hand_joint_names('wuji1', side))
++            recorded_arm = [n for n in layout[side]['names'] if n not in wuji1_hand]
++            require([n for n in names if n not in hand] == recorded_arm,
++                    f'Native arm joint ordering differs: {side}')
++            require(set(names) & hand == hand and len(names) == len(layout[side]['names']),
++                    f'Native {hand_type} hand joints differ: {side}')
+         actual_names[side] = names
+     return dict(modes=modes, robot_joint_names=actual_names,
+                 missing_recording=[k for k, v in modes.items() if not v['compared']],
+diff --git a/handson/handson/sim/envs/hand_specs.py b/handson/handson/sim/envs/hand_specs.py
+index 85a0f04..8671241 100644
+--- a/handson/handson/sim/envs/hand_specs.py
++++ b/handson/handson/sim/envs/hand_specs.py
+@@ -13,13 +13,15 @@ except ImportError:  # Isaac Sim runtime does not need MuJoCo for hand specs.
+     mujoco = None
+ 
+ 
+-HandType = Literal["allegro", "wuji1", "wuji2"]
++HandType = Literal["allegro", "wuji1", "wuji2", "sharpa"]
+ SIMPLIFIED_POST_IK_ARM_TYPE = "rokae_simplified_post_ik"
+ ArmType = Literal["panda", "rokae", "rokae_simplified_post_ik"]
+ 
+ HAND_POLICY_DIM = 16
+ WUJI_NATIVE_HAND_DIM = 20
+ WUJI_HAND_TYPES = frozenset(("wuji1", "wuji2"))
++# crosshand: Sharpa Wave W02 (thumb MCP_AA welded) also has a 20-joint native hand.
++NATIVE20_HAND_TYPES = WUJI_HAND_TYPES | {"sharpa"}
+ 
+ 
+ def is_simplified_post_ik_arm_type(arm_type: str | None) -> bool:
+@@ -204,16 +206,18 @@ def normalize_hand_type(hand_type: str | None) -> HandType:
+         "wiji2": "wuji2",
+         "wuji_hand2": "wuji2",
+         "wuji_hand_2": "wuji2",
++        "sharpa": "sharpa",  # crosshand: Sharpa Wave W02
++        "sharpa_w02": "sharpa",
+     }
+     if value not in aliases:
+         raise ValueError(
+-            f"Unsupported hand_type={hand_type!r}; expected 'allegro', 'wuji1', or 'wuji2'."
++            f"Unsupported hand_type={hand_type!r}; expected 'allegro', 'wuji1', 'wuji2', or 'sharpa'."
+         )
+     return aliases[value]  # type: ignore[return-value]
+ 
+ 
+ def hand_action_dim(hand_type: str | None) -> int:
+-    return WUJI_NATIVE_HAND_DIM if normalize_hand_type(hand_type) in WUJI_HAND_TYPES else HAND_POLICY_DIM
++    return WUJI_NATIVE_HAND_DIM if normalize_hand_type(hand_type) in NATIVE20_HAND_TYPES else HAND_POLICY_DIM
+ 
+ 
+ def is_wuji_hand_type(hand_type: str | None) -> bool:
+@@ -411,9 +415,20 @@ def native_hand_joint_names(
+         raise ValueError(f"Unsupported hand side: {side!r}")
+     if hand == "allegro":
+         return tuple(_allegro_names(side, True, "joint"))
++    if hand == "sharpa":
++        return tuple(_sharpa_joint_names(side))
+     return tuple(_wuji_joint_names(hand, side))
+ 
+ 
++def _sharpa_joint_names(side: str) -> list[str]:
++    """crosshand: Newton W02 recording names, thumb..pinky x (flex, abd, pip/mcp, dip/ip)."""
++    prefix = _wuji_side_prefix(side)
++    names = [f"{prefix}_sharpa_thumb_{part}" for part in ("cmc_fe", "cmc_aa", "mcp_fe", "ip")]
++    for finger in ("index", "middle", "ring", "pinky"):
++        names.extend(f"{prefix}_sharpa_{finger}_{part}" for part in ("mcp_fe", "mcp_aa", "pip", "dip"))
++    return names
++
++
+ def _wuji_actuator_names(hand_type: HandType, side: str) -> list[str]:
+     if hand_type == "wuji2":
+         prefix = _wuji_side_prefix(side)
+diff --git a/handson/handson/sim/envs/xmls/rokae_sharpa_left.xml b/handson/handson/sim/envs/xmls/rokae_sharpa_left.xml
+new file mode 100644
+index 0000000..e111b59
+--- /dev/null
++++ b/handson/handson/sim/envs/xmls/rokae_sharpa_left.xml
+@@ -0,0 +1,378 @@
++<?xml version='1.0' encoding='utf-8'?>
++<!-- Generated by crosshand/assets/sharpa_w02/build_rokae_sharpa.py. ROKAE arm from rokae_wuji2_left.xml;
++     Sharpa W02 kinematics from recorded_kinematics.json (Newton recording model MZ-POC2-20260817-URDF-v5,
++     thumb MCP_AA welded at 0); meshes, inertials and effort limits from the official
++     sharpa-robotics/sharpa-urdf-usd-xml W02 MJCF (Apache-2.0); joint ranges = official widened to the
++     recorded demos (joint_ranges.json). Do not edit by hand. -->
++<mujoco model="rokae_sharpa_left">
++  <compiler angle="radian" autolimits="true" boundmass="1e-6" boundinertia="1e-12" />
++  <option timestep=".002" noslip_iterations="0" noslip_tolerance="0" />
++  <asset>
++    <mesh name="left_wrist_fisheye_flange_assembly" file="wrist_fisheye/meshes/wrist_fisheye_flange_assembly.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link0_left_AR5_5_08L_W4C6C11_base" file="rokae_arm/meshes/left/AR5-5_08L-W4C6C11_base.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link1_left_AR5_5_08L_W4C6C11_link1" file="rokae_arm/meshes/left/AR5-5_08L-W4C6C11_link1.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link2_left_AR5_5_08L_W4C6C11_link2" file="rokae_arm/meshes/left/AR5-5_08L-W4C6C11_link2.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link3_left_AR5_5_08L_W4C6C11_link3" file="rokae_arm/meshes/left/AR5-5_08L-W4C6C11_link3.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link4_left_AR5_5_08L_W4C6C11_link4" file="rokae_arm/meshes/left/AR5-5_08L-W4C6C11_link4.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link5_left_AR5_5_08L_W4C6C11_link5" file="rokae_arm/meshes/left/AR5-5_08L-W4C6C11_link5.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link6_left_AR5_5_08L_W4C6C11_link6" file="rokae_arm/meshes/left/AR5-5_08L-W4C6C11_link6.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link7_left_AR5_5_08L_W4C6C11_link7" file="rokae_arm/meshes/left/AR5-5_08L-W4C6C11_link7.stl" scale="0.001 0.001 0.001" />
++    <mesh name="sharpa_left_hand_C_MC_body" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_hand_C_MC_body.STL" />
++    <mesh name="sharpa_left_hand_C_MC_pads" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_hand_C_MC_pads.STL" />
++    <mesh name="sharpa_left_thumb_CMC_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_thumb_CMC_VL.STL" />
++    <mesh name="sharpa_left_thumb_MC" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_thumb_MC.STL" />
++    <mesh name="sharpa_left_thumb_MCP_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_thumb_MCP_VL.STL" />
++    <mesh name="sharpa_left_thumb_PP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_thumb_PP_phalanx.STL" />
++    <mesh name="sharpa_left_thumb_PP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_thumb_PP_cylinder.STL" />
++    <mesh name="sharpa_left_thumb_DP_rigid" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_thumb_DP_rigid.STL" />
++    <mesh name="sharpa_left_thumb_elastomer" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_thumb_elastomer.STL" />
++    <mesh name="sharpa_left_index_MCP_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_index_MCP_VL.STL" />
++    <mesh name="sharpa_left_index_PP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_index_PP_phalanx.STL" />
++    <mesh name="sharpa_left_index_PP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_index_PP_cylinder.STL" />
++    <mesh name="sharpa_left_index_MP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_index_MP_phalanx.STL" />
++    <mesh name="sharpa_left_index_MP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_index_MP_cylinder.STL" />
++    <mesh name="sharpa_left_index_DP_rigid" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_index_DP_rigid.STL" />
++    <mesh name="sharpa_left_index_elastomer" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_index_elastomer.STL" />
++    <mesh name="sharpa_left_middle_MCP_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_middle_MCP_VL.STL" />
++    <mesh name="sharpa_left_middle_PP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_middle_PP_phalanx.STL" />
++    <mesh name="sharpa_left_middle_PP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_middle_PP_cylinder.STL" />
++    <mesh name="sharpa_left_middle_MP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_middle_MP_phalanx.STL" />
++    <mesh name="sharpa_left_middle_MP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_middle_MP_cylinder.STL" />
++    <mesh name="sharpa_left_middle_DP_rigid" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_middle_DP_rigid.STL" />
++    <mesh name="sharpa_left_middle_elastomer" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_middle_elastomer.STL" />
++    <mesh name="sharpa_left_ring_MCP_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_ring_MCP_VL.STL" />
++    <mesh name="sharpa_left_ring_PP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_ring_PP_phalanx.STL" />
++    <mesh name="sharpa_left_ring_PP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_ring_PP_cylinder.STL" />
++    <mesh name="sharpa_left_ring_MP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_ring_MP_phalanx.STL" />
++    <mesh name="sharpa_left_ring_MP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_ring_MP_cylinder.STL" />
++    <mesh name="sharpa_left_ring_DP_rigid" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_ring_DP_rigid.STL" />
++    <mesh name="sharpa_left_ring_elastomer" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_ring_elastomer.STL" />
++    <mesh name="sharpa_left_pinky_MCP_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_pinky_MCP_VL.STL" />
++    <mesh name="sharpa_left_pinky_PP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_pinky_PP_phalanx.STL" />
++    <mesh name="sharpa_left_pinky_PP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_pinky_PP_cylinder.STL" />
++    <mesh name="sharpa_left_pinky_MP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_pinky_MP_phalanx.STL" />
++    <mesh name="sharpa_left_pinky_MP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_pinky_MP_cylinder.STL" />
++    <mesh name="sharpa_left_pinky_DP_rigid" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_pinky_DP_rigid.STL" />
++    <mesh name="sharpa_left_pinky_elastomer" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_L_meshes/left_pinky_elastomer.STL" />
++  </asset>
++  <worldbody>
++    <body name="base_left" pos="-0.75 0.065 1.34" quat="-0.7071067812 0.7071067812 0 0">
++      <body name="link0_left" pos="0 0 0">
++        <inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12" />
++        <geom type="mesh" mesh="rokae_link0_left_AR5_5_08L_W4C6C11_base" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++        <geom type="mesh" mesh="rokae_link0_left_AR5_5_08L_W4C6C11_base" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++        <body name="link1_left" pos="0.0 0.0 0.0" quat="1 0 0 0">
++          <joint name="joint1_left" type="hinge" axis="0 0 1" range="-3.1067 3.1067" damping="1" armature="0.01" />
++          <site name="joint1_left" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++          <inertial pos="-0.000184 0.0015680000000000002 0.172804" mass="2.166" fullinertia="0.00332249 0.00260904 0.00317691 3.2e-07 -4.8e-07 -1.486e-05" />
++          <geom type="mesh" mesh="rokae_link1_left_AR5_5_08L_W4C6C11_link1" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++          <geom type="mesh" mesh="rokae_link1_left_AR5_5_08L_W4C6C11_link1" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++          <body name="link2_left" pos="0.0 0.0 0.1745" quat="1 0 0 0">
++            <joint name="joint2_left" type="hinge" axis="0 1 0" range="-2.0944 2.0944" damping="1" armature="0.01" />
++            <site name="joint2_left" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++            <inertial pos="-1.7e-05 0.001795 0.10668899999999999" mass="1.903" fullinertia="0.00779803 0.00674819 0.00305507 2.48e-06 -2.26e-06 -0.00049283" />
++            <geom type="mesh" mesh="rokae_link2_left_AR5_5_08L_W4C6C11_link2" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++            <geom type="mesh" mesh="rokae_link2_left_AR5_5_08L_W4C6C11_link2" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++            <body name="link3_left" pos="0.0 0.0 0.332" quat="1 0 0 0">
++              <joint name="joint3_left" type="hinge" axis="0 0 1" range="-3.1067 3.1067" damping="1" armature="0.01" />
++              <site name="joint3_left" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++              <inertial pos="0.008227 -0.0012729999999999998 -0.020611" mass="1.845" fullinertia="0.00641285 0.00591595 0.00276583 9.09e-06 0.00034765 -2.314e-05" />
++              <geom type="mesh" mesh="rokae_link3_left_AR5_5_08L_W4C6C11_link3" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++              <geom type="mesh" mesh="rokae_link3_left_AR5_5_08L_W4C6C11_link3" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++              <body name="link4_left" pos="0.0105 0.0 0.0" quat="1 0 0 0">
++                <joint name="joint4_left" type="hinge" axis="0 1 0" range="-1.0472 2.5307" damping="1" armature="0.01" />
++                <site name="joint4_left" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++                <inertial pos="-0.009242 -0.0021720000000000003 0.084042" mass="1.037" fullinertia="0.00294639 0.00244447 0.00140961 -2.418e-05 -0.00012203 0.00022029" />
++                <geom type="mesh" mesh="rokae_link4_left_AR5_5_08L_W4C6C11_link4" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++                <geom type="mesh" mesh="rokae_link4_left_AR5_5_08L_W4C6C11_link4" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++                <body name="link5_left" pos="-0.0105 0.0 0.278" quat="1 0 0 0">
++                  <joint name="joint5_left" type="hinge" axis="0 0 1" range="-3.1067 3.1067" damping="1" armature="0.01" />
++                  <site name="joint5_left" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++                  <inertial pos="-0.000756 0.000723 -0.086764" mass="1.279" fullinertia="0.00241349 0.00200246 0.00158693 -3.807e-05 -4.536e-05 6.623e-05" />
++                  <geom type="mesh" mesh="rokae_link5_left_AR5_5_08L_W4C6C11_link5" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++                  <geom type="mesh" mesh="rokae_link5_left_AR5_5_08L_W4C6C11_link5" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++                  <body name="link6_left" pos="0.0 0.0 0.0" euler="0.0 0.0 0">
++                    <joint name="joint6_left" type="hinge" axis="0 1 0" range="-1.0472 1.0472" damping="1" armature="0.01" />
++                    <site name="joint6_left" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++                    <inertial pos="-0.005104 0.000251 5.6e-05" mass="0.906" fullinertia="0.00061429 0.00074781 0.00075897 -8.8e-07 1.04e-06 -4.7e-07" />
++                    <geom type="mesh" mesh="rokae_link6_left_AR5_5_08L_W4C6C11_link6" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++                    <geom type="mesh" mesh="rokae_link6_left_AR5_5_08L_W4C6C11_link6" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++                    <body name="link7_left" pos="0.0 0.0 0.0" euler="0.0 0.0 0">
++                      <joint name="joint7_left" type="hinge" axis="1 0 0" range="-1.0472 1.0472" damping="1" armature="0.01" />
++                      <site name="joint7_left" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++                      <inertial pos="-0.001562 -0.000366 0.05392" mass="0.33" fullinertia="0.00046062 0.00068652 0.00043943 2.69e-06 3.859e-05 -9.5e-07" />
++                      <geom type="mesh" mesh="rokae_link7_left_AR5_5_08L_W4C6C11_link7" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++                      <geom type="mesh" mesh="rokae_link7_left_AR5_5_08L_W4C6C11_link7" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++                      <body name="attachment_left" pos="0 0 0.090000000000" quat="1 0 0 0">
++                        <inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12" />
++                        <camera name="handcam_rgb_left" pos="-0.04184658 0.04184658 0.00988" fovy="60" quat="0.3431729522 -0.9385142755 -0.0354318802 0.0129561321" />
++                        <camera name="wrist_fisheye_left" pos="-0.04184658 0.04184658 0.00988" fovy="60" quat="0.3431729522 -0.9385142755 -0.0354318802 0.0129561321" />
++                        <site name="left_wrist_fisheye_optical_site" pos="-0.04184658 0.04184658 0.00988" size="0.004" rgba="0.1 0.8 0.2 1" group="4" />
++                        <site name="attachment_site_left" quat="0 0 0 1" />
++                        <geom name="left_wrist_fisheye_flange_assembly_visual" type="mesh" mesh="left_wrist_fisheye_flange_assembly" pos="0 0 0" quat="0.3826834324 0 0 -0.9238795325" rgba="0.79 0.82 0.93 1" group="2" contype="0" conaffinity="0" density="0" />
++                        <geom name="left_wrist_fisheye_flange_assembly_collision" type="mesh" mesh="left_wrist_fisheye_flange_assembly" pos="0 0 0" quat="0.3826834324 0 0 -0.9238795325" rgba="0.20 0.35 0.90 0.18" group="3" contype="1" conaffinity="1" friction="1 0.005 0.0001" condim="3" solimp="0.95 0.99 0.001" solref="0.004 1" density="0" />
++                        <body name="left_wrist_fisheye_mount" pos="-0.04184658 0.04184658 0.00988" quat="0.38137522 0.03161568 -0.07632701 -0.92072123" />
++                        <body name="left_hand_mount" pos="0 0 0" quat="0.7071067812 0 0 0.7071067812">
++                          <body name="left_palm_link">
++                            <inertial pos="-0.00094 0.00052 0.04252" mass="0.43593" fullinertia="0.00041399994 0.00027281583 0.00022909278 -1.091281e-05 -6.323e-08 1.605438e-05" />
++                            <geom name="left_palm_link_hand_C_MC__visual_01" type="mesh" mesh="sharpa_left_hand_C_MC_body" pos="0.002 0 0" quat="1 0 0 0" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                            <geom name="left_palm_link_hand_C_MC__visual_02" type="mesh" mesh="sharpa_left_hand_C_MC_pads" pos="0.002 0 0" quat="1 0 0 0" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                            <geom name="left_palm_link_hand_C_MC__collision_01" type="mesh" mesh="sharpa_left_hand_C_MC_body" pos="0.002 0 0" quat="1 0 0 0" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                            <geom name="left_palm_link_hand_C_MC__collision_02" type="mesh" mesh="sharpa_left_hand_C_MC_pads" pos="0.002 0 0" quat="1 0 0 0" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                            <body name="left_finger1_link1" pos="0.01 -0.018 0.016" quat="-0.70710547 -2.59e-06 2.61e-06 0.70710809">
++                              <inertial pos="-0.000610000029 0.00090999998 -1.33600467e-08" mass="0.00452" fullinertia="2.542e-07 2.0855e-07 3.31e-07 1.07000161e-09 9.9864418e-12 1.80002435e-12" />
++                              <joint name="l_sharpa_thumb_cmc_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.204611 1.91986218" actuatorfrcrange="-3.3 3.3" />
++                              <geom name="left_finger1_link1_thumb_CMC_VL__visual_01" type="mesh" mesh="sharpa_left_thumb_CMC_VL" pos="0 0 0" quat="7.3501604e-06 1 1.60172698e-08 -1.41353237e-08" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                              <geom name="left_finger1_link1_thumb_CMC_VL__collision_01" type="mesh" mesh="sharpa_left_thumb_CMC_VL" pos="0 0 0" quat="7.3501604e-06 1 1.60172698e-08 -1.41353237e-08" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                              <body name="left_finger1_link2" pos="0 0 0" quat="0.70710547 0.70710809 -1e-08 1e-08">
++                                <inertial pos="0.0282438293 0.0139609146 -0.00468028527" mass="0.07688" fullinertia="1.41233063e-05 1.28992321e-05 2.03197316e-05 -5.87978097e-06 7.19065217e-07 1.12038529e-06" />
++                                <joint name="l_sharpa_thumb_cmc_aa" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.525364 0.43633231" actuatorfrcrange="-3.3 3.3" />
++                                <geom name="left_finger1_link2_thumb_MC__visual_01" type="mesh" mesh="sharpa_left_thumb_MC" pos="0 0 1.73472348e-18" quat="6.91646663e-06 0.939692921 0.342019318 -3.79073378e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="left_finger1_link2_thumb_MC__collision_01" type="mesh" mesh="sharpa_left_thumb_MC" pos="0 0 1.73472348e-18" quat="6.91646663e-06 0.939692921 0.342019318 -3.79073378e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <body name="left_finger1_link3" pos="0.044437 0.034162 -0.0065778" quat="0.92541653 -0.16317788 -0.05939173 0.33682316">
++                                  <inertial pos="0.0189216091 -0.000685671875 -0.000367110268" mass="0.03734" fullinertia="1.60743777e-06 6.39960602e-06 6.54222636e-06 2.68749463e-08 1.43635724e-07 9.83039864e-10" />
++                                  <joint name="l_sharpa_thumb_mcp_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.421212" actuatorfrcrange="-1.864 1.864" />
++                                  <geom name="left_finger1_link3_thumb_MCP_VL__visual_01" type="mesh" mesh="sharpa_left_thumb_MCP_VL" pos="2.9056592e-07 -8.60200375e-08 -7.11307279e-07" quat="5.29930657e-06 0.984807851 -0.173647623 -3.64097723e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="left_finger1_link3_thumb_MCP_VL__collision_01" type="mesh" mesh="sharpa_left_thumb_MCP_VL" pos="2.9056592e-07 -8.60200375e-08 -7.11307279e-07" quat="5.29930657e-06 0.984807851 -0.173647623 -3.64097723e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="left_finger1_link3_thumb_PP__visual_01" type="mesh" mesh="sharpa_left_thumb_PP_phalanx" pos="2.9056592e-07 -8.60200375e-08 -7.11307279e-07" quat="0.696361841 -0.696366778 0.122789761 -0.122785063" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="left_finger1_link3_thumb_PP__visual_02" type="mesh" mesh="sharpa_left_thumb_PP_cylinder" pos="2.9056592e-07 -8.60200375e-08 -7.11307279e-07" quat="0.696361841 -0.696366778 0.122789761 -0.122785063" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="left_finger1_link3_thumb_PP__collision_01" type="mesh" mesh="sharpa_left_thumb_PP_phalanx" pos="2.9056592e-07 -8.60200375e-08 -7.11307279e-07" quat="0.696361841 -0.696366778 0.122789761 -0.122785063" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="left_finger1_link3_thumb_PP__collision_02" type="mesh" mesh="sharpa_left_thumb_PP_cylinder" pos="2.9056592e-07 -8.60200375e-08 -7.11307279e-07" quat="0.696361841 -0.696366778 0.122789761 -0.122785063" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <body name="left_finger1_link4" pos="0.035 0 0" quat="1 0 0 0">
++                                    <inertial pos="0.0086701755 -0.00176963876 0.000238966639" mass="0.00884" fullinertia="2.57200171e-07 6.44450036e-07 6.44319792e-07 6.70808961e-09 1.56129489e-08 -1.8299709e-09" />
++                                    <joint name="l_sharpa_thumb_ip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.74532925" actuatorfrcrange="-0.638 0.638" />
++                                    <geom name="left_finger1_link4_thumb_DP__visual_01" type="mesh" mesh="sharpa_left_thumb_DP_rigid" pos="1.64305219e-07 3.1324812e-07 -9.82749112e-07" quat="4.69730142e-06 1 2.63765748e-06 -3.87772453e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                    <geom name="left_finger1_link4_thumb_DP__collision_01" type="mesh" mesh="sharpa_left_thumb_DP_rigid" pos="1.64305219e-07 3.1324812e-07 -9.82749112e-07" quat="4.69730142e-06 1 2.63765748e-06 -3.87772453e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <geom name="left_finger1_link4_thumb_elastomer__visual_01" type="mesh" mesh="sharpa_left_thumb_elastomer" pos="1.64305219e-07 3.1324812e-07 -9.82749112e-07" quat="0.500001729 0.499992557 0.500002746 -0.500002969" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                                    <geom name="left_finger1_link4_thumb_elastomer__collision_01" type="mesh" mesh="sharpa_left_thumb_elastomer" pos="1.64305219e-07 3.1324812e-07 -9.82749112e-07" quat="0.500001729 0.499992557 0.500002746 -0.500002969" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <site name="left_finger1_tip" pos="0.0267406072 4.54311404e-07 -1.19013392e-06" quat="0.499999091 0.499998271 0.500005606 0.499997031" group="3" size="0.002" rgba="1 0 0 1" />
++                                  </body>
++                                </body>
++                              </body>
++                            </body>
++                            <body name="left_finger2_link1" pos="0.002 -0.031 0.078" quat="0.52134174 -0.4777056 -0.47770767 -0.52134013">
++                              <inertial pos="-0.000643985514 0.000628158146 -3.27213744e-08" mass="0.00315" fullinertia="1.2705979e-07 1.08420211e-07 1.72169999e-07 -5.60170799e-09 -1.42448031e-11 -5.05469724e-12" />
++                              <joint name="l_sharpa_index_mcp_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.911024 1.57079633" actuatorfrcrange="-1.864 1.864" />
++                              <geom name="left_finger2_link1_index_MCP_VL__visual_01" type="mesh" mesh="sharpa_left_index_MCP_VL" pos="0 0 3.46944695e-18" quat="5.64653577e-06 0.984805682 -0.173659922 1.81614227e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                              <geom name="left_finger2_link1_index_MCP_VL__collision_01" type="mesh" mesh="sharpa_left_index_MCP_VL" pos="0 0 3.46944695e-18" quat="5.64653577e-06 0.984805682 -0.173659922 1.81614227e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                              <body name="left_finger2_link2" pos="0 0 0" quat="0.70710547 0.70710809 0 0">
++                                <inertial pos="0.0268043028 -0.000359041856 0.00103036062" mass="0.03778" fullinertia="1.47317104e-06 7.91035137e-06 7.74940758e-06 1.64446764e-07 -2.69271253e-08 -4.7126447e-09" />
++                                <joint name="l_sharpa_index_mcp_aa" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.390534 0.391474" actuatorfrcrange="-1.864 1.864" />
++                                <geom name="left_finger2_link2_index_PP__visual_01" type="mesh" mesh="sharpa_left_index_PP_phalanx" pos="0 3.46944695e-18 0" quat="5.66230961e-06 0.984805682 1.88020927e-05 0.173659922" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="left_finger2_link2_index_PP__visual_02" type="mesh" mesh="sharpa_left_index_PP_cylinder" pos="0 3.46944695e-18 0" quat="5.66230961e-06 0.984805682 1.88020927e-05 0.173659922" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="left_finger2_link2_index_PP__collision_01" type="mesh" mesh="sharpa_left_index_PP_phalanx" pos="0 3.46944695e-18 0" quat="5.66230961e-06 0.984805682 1.88020927e-05 0.173659922" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <geom name="left_finger2_link2_index_PP__collision_02" type="mesh" mesh="sharpa_left_index_PP_cylinder" pos="0 3.46944695e-18 0" quat="5.66230961e-06 0.984805682 1.88020927e-05 0.173659922" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <body name="left_finger2_link3" pos="0.045 0 0" quat="-0.70710546 0.7071081 0 0">
++                                  <inertial pos="0.0155798764 -0.000721243123 -0.00046786299" mass="0.02207" fullinertia="6.18768869e-07 2.21955391e-06 2.19347722e-06 -9.15568711e-08 1.07236562e-07 8.49421613e-09" />
++                                  <joint name="l_sharpa_index_pip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.1745329 2.0943951" actuatorfrcrange="-0.638 0.638" />
++                                  <geom name="left_finger2_link3_index_MP__visual_01" type="mesh" mesh="sharpa_left_index_MP_phalanx" pos="-1.25848521e-07 -9.27906205e-07 1.57798677e-06" quat="8.81111257e-06 1 -9.85041005e-06 1.75331421e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="left_finger2_link3_index_MP__visual_02" type="mesh" mesh="sharpa_left_index_MP_cylinder" pos="-1.25848521e-07 -9.27906205e-07 1.57798677e-06" quat="8.81111257e-06 1 -9.85041005e-06 1.75331421e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="left_finger2_link3_index_MP__collision_01" type="mesh" mesh="sharpa_left_index_MP_phalanx" pos="-1.25848521e-07 -9.27906205e-07 1.57798677e-06" quat="8.81111257e-06 1 -9.85041005e-06 1.75331421e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="left_finger2_link3_index_MP__collision_02" type="mesh" mesh="sharpa_left_index_MP_cylinder" pos="-1.25848521e-07 -9.27906205e-07 1.57798677e-06" quat="8.81111257e-06 1 -9.85041005e-06 1.75331421e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <body name="left_finger2_link4" pos="0.027 0 0" quat="1 0 0 0">
++                                    <inertial pos="0.00786983583 -0.00157161116 0.00021282842" mass="0.00688" fullinertia="1.5837973e-07 4.3013962e-07 4.2827065e-07 9.11553292e-09 8.96036354e-09 -5.99890015e-10" />
++                                    <joint name="l_sharpa_index_dip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.5707963" actuatorfrcrange="-0.189369 0.189369" />
++                                    <geom name="left_finger2_link4_index_DP__visual_01" type="mesh" mesh="sharpa_left_index_DP_rigid" pos="-1.25870361e-07 -1.45982001e-06 2.52478113e-06" quat="8.81111257e-06 1 -9.85041005e-06 1.75331421e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                    <geom name="left_finger2_link4_index_DP__collision_01" type="mesh" mesh="sharpa_left_index_DP_rigid" pos="-1.25870361e-07 -1.45982001e-06 2.52478113e-06" quat="8.81111257e-06 1 -9.85041005e-06 1.75331421e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <geom name="left_finger2_link4_index_elastomer__visual_01" type="mesh" mesh="sharpa_left_index_elastomer" pos="-1.25870361e-07 -1.45982001e-06 2.52478113e-06" quat="0.500008247 0.50000745 0.499983739 -0.500000564" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                                    <geom name="left_finger2_link4_index_elastomer__collision_01" type="mesh" mesh="sharpa_left_index_elastomer" pos="-1.25870361e-07 -1.45982001e-06 2.52478113e-06" quat="0.500008247 0.50000745 0.499983739 -0.500000564" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <site name="left_finger2_tip" pos="0.0249663674 -1.95167268e-06 3.40026761e-06" quat="0.500018097 0.499991753 0.499990714 0.499999436" group="3" size="0.002" rgba="1 0 0 1" />
++                                  </body>
++                                </body>
++                              </body>
++                            </body>
++                            <body name="left_finger3_link1" pos="0 -0.01 0.085" quat="0.50213903 -0.49785182 -0.49785366 -0.50213712">
++                              <inertial pos="-0.000643957674 0.000628162448 -5.51840086e-06" mass="0.00315" fullinertia="1.27063247e-07 1.08420286e-07 1.72166468e-07 -5.60157547e-09 -3.99367192e-10 -5.39893041e-11" />
++                              <joint name="l_sharpa_middle_mcp_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.635251" actuatorfrcrange="-1.864 1.864" />
++                              <geom name="left_finger3_link1_middle_MCP_VL__visual_01" type="mesh" mesh="sharpa_left_middle_MCP_VL" pos="1.38777878e-17 -6.6174449e-24 0" quat="0.000744167094 -0.984796062 0.173661616 -0.00421958858" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                              <geom name="left_finger3_link1_middle_MCP_VL__collision_01" type="mesh" mesh="sharpa_left_middle_MCP_VL" pos="1.38777878e-17 -6.6174449e-24 0" quat="0.000744167094 -0.984796062 0.173661616 -0.00421958858" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                              <body name="left_finger3_link2" pos="0 0 0" quat="0.70710547 0.70710809 0 0">
++                                <inertial pos="0.0268063842 -0.000130258108 0.0010305325" mass="0.03778" fullinertia="1.4708332e-06 7.91268974e-06 7.74940706e-06 1.09480587e-07 -2.69247858e-08 -4.93872014e-09" />
++                                <joint name="l_sharpa_middle_mcp_aa" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.379976 0.413451" actuatorfrcrange="-1.864 1.864" />
++                                <geom name="left_finger3_link2_middle_PP__visual_01" type="mesh" mesh="sharpa_left_middle_PP_phalanx" pos="0 1.73472348e-18 -1.32348898e-23" quat="0.00074415132 -0.984796062 -0.00422022926 -0.173661601" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="left_finger3_link2_middle_PP__visual_02" type="mesh" mesh="sharpa_left_middle_PP_cylinder" pos="0 1.73472348e-18 -1.32348898e-23" quat="0.00074415132 -0.984796062 -0.00422022926 -0.173661601" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="left_finger3_link2_middle_PP__collision_01" type="mesh" mesh="sharpa_left_middle_PP_phalanx" pos="0 1.73472348e-18 -1.32348898e-23" quat="0.00074415132 -0.984796062 -0.00422022926 -0.173661601" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <geom name="left_finger3_link2_middle_PP__collision_02" type="mesh" mesh="sharpa_left_middle_PP_cylinder" pos="0 1.73472348e-18 -1.32348898e-23" quat="0.00074415132 -0.984796062 -0.00422022926 -0.173661601" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <body name="left_finger3_link3" pos="0.045 0 0" quat="-0.70710546 0.7071081 0 0">
++                                  <inertial pos="0.0155816584 -0.000721639564 4.92224729e-05" mass="0.02207" fullinertia="6.17051824e-07 2.21955483e-06 2.19519334e-06 -9.16172282e-08 9.37788966e-08 7.71223776e-09" />
++                                  <joint name="l_sharpa_middle_pip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.1745329 2.0943951" actuatorfrcrange="-0.638 0.638" />
++                                  <geom name="left_finger3_link3_middle_MP__visual_01" type="mesh" mesh="sharpa_left_middle_MP_phalanx" pos="-1.77859205e-06 -1.22852586e-06 0.000385675527" quat="3.21372563e-08 -0.999990818 1.31904667e-05 -0.00428533496" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="left_finger3_link3_middle_MP__visual_02" type="mesh" mesh="sharpa_left_middle_MP_cylinder" pos="-1.77859205e-06 -1.22852586e-06 0.000385675527" quat="3.21372563e-08 -0.999990818 1.31904667e-05 -0.00428533496" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="left_finger3_link3_middle_MP__collision_01" type="mesh" mesh="sharpa_left_middle_MP_phalanx" pos="-1.77859205e-06 -1.22852586e-06 0.000385675527" quat="3.21372563e-08 -0.999990818 1.31904667e-05 -0.00428533496" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="left_finger3_link3_middle_MP__collision_02" type="mesh" mesh="sharpa_left_middle_MP_cylinder" pos="-1.77859205e-06 -1.22852586e-06 0.000385675527" quat="3.21372563e-08 -0.999990818 1.31904667e-05 -0.00428533496" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <body name="left_finger3_link4" pos="0.027 0 0" quat="1 0 0 0">
++                                    <inertial pos="0.00786509944 -0.00157214842 0.000894524052" mass="0.00688" fullinertia="1.58246555e-07 4.30139519e-07 4.28403926e-07 9.12197924e-09 6.65563815e-09 -5.22075148e-10" />
++                                    <joint name="l_sharpa_middle_dip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.5707963" actuatorfrcrange="-0.189369 0.189369" />
++                                    <geom name="left_finger3_link4_middle_DP__visual_01" type="mesh" mesh="sharpa_left_middle_DP_rigid" pos="-2.77026262e-06 -1.94081196e-06 0.00061708149" quat="3.21372563e-08 -0.999990818 1.31904667e-05 -0.00428533496" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                    <geom name="left_finger3_link4_middle_DP__collision_01" type="mesh" mesh="sharpa_left_middle_DP_rigid" pos="-2.77026262e-06 -1.94081196e-06 0.00061708149" quat="3.21372563e-08 -0.999990818 1.31904667e-05 -0.00428533496" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <geom name="left_finger3_link4_middle_elastomer__visual_01" type="mesh" mesh="sharpa_left_middle_elastomer" pos="-2.77026262e-06 -1.94081196e-06 0.00061708149" quat="0.502131473 0.502142851 0.497847999 -0.497859328" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                                    <geom name="left_finger3_link4_middle_elastomer__collision_01" type="mesh" mesh="sharpa_left_middle_elastomer" pos="-2.77026262e-06 -1.94081196e-06 0.00061708149" quat="0.502131473 0.502142851 0.497847999 -0.497859328" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <site name="left_finger3_tip" pos="0.024962806 -2.59945219e-06 0.000831059098" quat="0.502144656 0.497859353 0.49784613 0.502131497" group="3" size="0.002" rgba="1 0 0 1" />
++                                  </body>
++                                </body>
++                              </body>
++                            </body>
++                            <body name="left_finger4_link1" pos="0.002 0.011 0.081" quat="-0.47770752 0.52133997 0.52134193 0.47770572">
++                              <inertial pos="-0.00064398553 0.000628158131 2.5364536e-08" mass="0.00315" fullinertia="1.27059788e-07 1.08420211e-07 1.72170001e-07 -5.60170766e-09 -1.11933002e-11 -5.96896394e-12" />
++                              <joint name="l_sharpa_ring_mcp_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.607299" actuatorfrcrange="-1.864 1.864" />
++                              <geom name="left_finger4_link1_ring_MCP_VL__visual_01" type="mesh" mesh="sharpa_left_ring_MCP_VL" pos="0 -4.33680869e-19 -1.30104261e-18" quat="1.64249609e-06 0.984805684 -0.173659909 -1.81822904e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                              <geom name="left_finger4_link1_ring_MCP_VL__collision_01" type="mesh" mesh="sharpa_left_ring_MCP_VL" pos="0 -4.33680869e-19 -1.30104261e-18" quat="1.64249609e-06 0.984805684 -0.173659909 -1.81822904e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                              <body name="left_finger4_link2" pos="0 0 0" quat="0.70710547 0.70710809 0 0">
++                                <inertial pos="0.0268042775 -0.000360944443 0.00103035258" mass="0.03778" fullinertia="1.47319416e-06 7.91032845e-06 7.74940739e-06 1.64899155e-07 -2.69239254e-08 -4.70745815e-09" />
++                                <joint name="l_sharpa_ring_mcp_aa" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.390118 0.369753" actuatorfrcrange="-1.864 1.864" />
++                                <geom name="left_finger4_link2_ring_PP__visual_01" type="mesh" mesh="sharpa_left_ring_PP_phalanx" pos="0 -4.33680869e-19 -4.33680869e-19" quat="1.65826994e-06 0.984805684 -1.75416204e-05 0.173659909" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="left_finger4_link2_ring_PP__visual_02" type="mesh" mesh="sharpa_left_ring_PP_cylinder" pos="0 -4.33680869e-19 -4.33680869e-19" quat="1.65826994e-06 0.984805684 -1.75416204e-05 0.173659909" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="left_finger4_link2_ring_PP__collision_01" type="mesh" mesh="sharpa_left_ring_PP_phalanx" pos="0 -4.33680869e-19 -4.33680869e-19" quat="1.65826994e-06 0.984805684 -1.75416204e-05 0.173659909" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <geom name="left_finger4_link2_ring_PP__collision_02" type="mesh" mesh="sharpa_left_ring_PP_cylinder" pos="0 -4.33680869e-19 -4.33680869e-19" quat="1.65826994e-06 0.984805684 -1.75416204e-05 0.173659909" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <body name="left_finger4_link3" pos="0.045 0 0" quat="-0.70710547 0.70710809 0 0">
++                                  <inertial pos="0.0155798435 -0.000721232002 -0.000472130002" mass="0.02207" fullinertia="6.18783936e-07 2.21955356e-06 2.19346251e-06 -9.15585115e-08 1.07345218e-07 8.50117964e-09" />
++                                  <joint name="l_sharpa_ring_pip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.1745329 2.0943951" actuatorfrcrange="-0.638 0.638" />
++                                  <geom name="left_finger4_link3_ring_MP__visual_01" type="mesh" mesh="sharpa_left_ring_MP_phalanx" pos="-1.25848593e-07 -9.26796296e-07 -1.58067726e-06" quat="1.42904698e-06 -1 9.83794832e-06 1.75631127e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="left_finger4_link3_ring_MP__visual_02" type="mesh" mesh="sharpa_left_ring_MP_cylinder" pos="-1.25848593e-07 -9.26796296e-07 -1.58067726e-06" quat="1.42904698e-06 -1 9.83794832e-06 1.75631127e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="left_finger4_link3_ring_MP__collision_01" type="mesh" mesh="sharpa_left_ring_MP_phalanx" pos="-1.25848593e-07 -9.26796296e-07 -1.58067726e-06" quat="1.42904698e-06 -1 9.83794832e-06 1.75631127e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="left_finger4_link3_ring_MP__collision_02" type="mesh" mesh="sharpa_left_ring_MP_cylinder" pos="-1.25848593e-07 -9.26796296e-07 -1.58067726e-06" quat="1.42904698e-06 -1 9.83794832e-06 1.75631127e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <body name="left_finger4_link4" pos="0.027 0 0" quat="1 0 0 0">
++                                    <inertial pos="0.00786985205 -0.00156608156 0.000245060917" mass="0.00688" fullinertia="1.58380982e-07 4.30109561e-07 4.28299457e-07 9.32936057e-09 8.75677326e-09 -6.44961383e-10" />
++                                    <joint name="l_sharpa_ring_dip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.5707963" actuatorfrcrange="-0.189369 0.189369" />
++                                    <geom name="left_finger4_link4_ring_DP__visual_01" type="mesh" mesh="sharpa_left_ring_DP_rigid" pos="-1.25870476e-07 -1.45804415e-06 -2.5290861e-06" quat="0.0120797771 0.999927037 -9.62504676e-06 -1.76806852e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                    <geom name="left_finger4_link4_ring_DP__collision_01" type="mesh" mesh="sharpa_left_ring_DP_rigid" pos="-1.25870476e-07 -1.45804415e-06 -2.5290861e-06" quat="0.0120797771 0.999927037 -9.62504676e-06 -1.76806852e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <geom name="left_finger4_link4_ring_elastomer__visual_01" type="mesh" mesh="sharpa_left_ring_elastomer" pos="-1.25870476e-07 -1.45804415e-06 -2.5290861e-06" quat="0.505989732 0.493917765 0.493929494 -0.506017082" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                                    <geom name="left_finger4_link4_ring_elastomer__collision_01" type="mesh" mesh="sharpa_left_ring_elastomer" pos="-1.25870476e-07 -1.45804415e-06 -2.5290861e-06" quat="0.505989732 0.493917765 0.493929494 -0.506017082" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <site name="left_finger4_tip" pos="0.0249663674 -1.94928104e-06 -3.40606547e-06" quat="0.505999379 0.493937283 0.506007435 0.493909977" group="3" size="0.002" rgba="1 0 0 1" />
++                                  </body>
++                                </body>
++                              </body>
++                            </body>
++                            <body name="left_finger5_link1" pos="0.004 0.031 0.073" quat="-0.45453024 0.54166592 0.54166789 0.45452854">
++                              <inertial pos="-0.000643986224 0.000628157416 -6.49875408e-08" mass="0.00315" fullinertia="1.27059803e-07 1.08420198e-07 1.72169999e-07 -5.60168738e-09 -1.4651605e-11 -2.74925385e-12" />
++                              <joint name="l_sharpa_pinky_mcp_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.56511 1.57079633" actuatorfrcrange="-1.864 1.864" />
++                              <geom name="left_finger5_link1_pinky_MCP_VL__visual_01" type="mesh" mesh="sharpa_left_pinky_MCP_VL" pos="1.38777878e-17 8.67361738e-19 -3.46944695e-18" quat="2.28589041e-05 0.98480578 -0.173659364 2.81309485e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                              <geom name="left_finger5_link1_pinky_MCP_VL__collision_01" type="mesh" mesh="sharpa_left_pinky_MCP_VL" pos="1.38777878e-17 8.67361738e-19 -3.46944695e-18" quat="2.28589041e-05 0.98480578 -0.173659364 2.81309485e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                              <body name="left_finger5_link2" pos="0 0 0" quat="0.70710547 0.70710809 0 0">
++                                <inertial pos="0.0268043088 -0.000358637268 0.00103034368" mass="0.03778" fullinertia="1.47316649e-06 7.91035551e-06 7.749408e-06 1.64357834e-07 -2.69260987e-08 -4.7192122e-09" />
++                                <joint name="l_sharpa_pinky_mcp_aa" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.34906585 0.34906585" actuatorfrcrange="-1.864 1.864" />
++                                <geom name="left_finger5_link2_pinky_PP__visual_01" type="mesh" mesh="sharpa_left_pinky_PP_phalanx" pos="0 0 8.67361738e-19" quat="2.2874678e-05 0.98480578 2.87716165e-05 0.173659364" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="left_finger5_link2_pinky_PP__visual_02" type="mesh" mesh="sharpa_left_pinky_PP_cylinder" pos="0 0 8.67361738e-19" quat="2.2874678e-05 0.98480578 2.87716165e-05 0.173659364" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="left_finger5_link2_pinky_PP__collision_01" type="mesh" mesh="sharpa_left_pinky_PP_phalanx" pos="0 0 8.67361738e-19" quat="2.2874678e-05 0.98480578 2.87716165e-05 0.173659364" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <geom name="left_finger5_link2_pinky_PP__collision_02" type="mesh" mesh="sharpa_left_pinky_PP_cylinder" pos="0 0 8.67361738e-19" quat="2.2874678e-05 0.98480578 2.87716165e-05 0.173659364" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <body name="left_finger5_link3" pos="0.045 0 0" quat="-0.70710546 0.7071081 0 0">
++                                  <inertial pos="0.0155798836 -0.000721192012 -0.000467008649" mass="0.02207" fullinertia="6.18766147e-07 2.21955434e-06 2.19347952e-06 -9.15547927e-08 1.07218466e-07 8.49211275e-09" />
++                                  <joint name="l_sharpa_pinky_pip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.1745329 2.0943951" actuatorfrcrange="-0.638 0.638" />
++                                  <geom name="left_finger5_link3_pinky_MP__visual_01" type="mesh" mesh="sharpa_left_pinky_MP_phalanx" pos="-1.25873249e-07 -8.7689625e-07 2.19262357e-06" quat="2.74931902e-05 0.999999999 -9.28414651e-06 2.43622734e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="left_finger5_link3_pinky_MP__visual_02" type="mesh" mesh="sharpa_left_pinky_MP_cylinder" pos="-1.25873249e-07 -8.7689625e-07 2.19262357e-06" quat="2.74931902e-05 0.999999999 -9.28414651e-06 2.43622734e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="left_finger5_link3_pinky_MP__collision_01" type="mesh" mesh="sharpa_left_pinky_MP_phalanx" pos="-1.25873249e-07 -8.7689625e-07 2.19262357e-06" quat="2.74931902e-05 0.999999999 -9.28414651e-06 2.43622734e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="left_finger5_link3_pinky_MP__collision_02" type="mesh" mesh="sharpa_left_pinky_MP_cylinder" pos="-1.25873249e-07 -8.7689625e-07 2.19262357e-06" quat="2.74931902e-05 0.999999999 -9.28414651e-06 2.43622734e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <body name="left_finger5_link4" pos="0.027 0 0" quat="1 0 0 0">
++                                    <inertial pos="0.00786983469 -0.00157151278 0.000213977994" mass="0.00688" fullinertia="1.58379465e-07 4.30139596e-07 4.28270939e-07 9.1155682e-09 8.95633748e-09 -5.99825202e-10" />
++                                    <joint name="l_sharpa_pinky_dip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.5707963" actuatorfrcrange="-0.189369 0.189369" />
++                                    <geom name="left_finger5_link4_pinky_DP__visual_01" type="mesh" mesh="sharpa_left_pinky_DP_rigid" pos="-1.25909953e-07 -1.37820399e-06 3.50820012e-06" quat="2.74931902e-05 0.999999999 -9.28414651e-06 2.43622734e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                    <geom name="left_finger5_link4_pinky_DP__collision_01" type="mesh" mesh="sharpa_left_pinky_DP_rigid" pos="-1.25909953e-07 -1.37820399e-06 3.50820012e-06" quat="2.74931902e-05 0.999999999 -9.28414651e-06 2.43622734e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <geom name="left_finger5_link4_pinky_elastomer__visual_01" type="mesh" mesh="sharpa_left_pinky_elastomer" pos="-1.25909953e-07 -1.37820399e-06 3.50820012e-06" quat="0.500021285 0.50000124 0.499971266 -0.500006207" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                                    <geom name="left_finger5_link4_pinky_elastomer__collision_01" type="mesh" mesh="sharpa_left_pinky_elastomer" pos="-1.25909953e-07 -1.37820399e-06 3.50820012e-06" quat="0.500021285 0.50000124 0.499971266 -0.500006207" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <site name="left_finger5_tip" pos="0.0249663673 -1.84175571e-06 4.72469393e-06" quat="0.500030569 0.499978714 0.499996923 0.499993792" group="3" size="0.002" rgba="1 0 0 1" />
++                                  </body>
++                                </body>
++                              </body>
++                            </body>
++                          </body>
++                        </body>
++                      </body>
++                    </body>
++                  </body>
++                </body>
++              </body>
++            </body>
++          </body>
++        </body>
++      </body>
++    </body>
++  </worldbody>
++  <contact>
++    <exclude body1="link0_left" body2="link1_left" />
++    <exclude body1="link5_left" body2="link7_left" />
++    <exclude body1="attachment_left" body2="left_palm_link" />
++    <exclude body1="link7_left" body2="left_palm_link" />
++    <exclude body1="left_palm_link" body2="left_finger1_link2" />
++    <exclude body1="left_palm_link" body2="left_finger1_link3" />
++    <exclude body1="left_palm_link" body2="left_finger2_link2" />
++    <exclude body1="left_palm_link" body2="left_finger3_link2" />
++    <exclude body1="left_palm_link" body2="left_finger4_link2" />
++    <exclude body1="left_palm_link" body2="left_finger5_link2" />
++  </contact>
++  <actuator>
++    <motor name="actuator1_left" joint="joint1_left" ctrlrange="-140 140" />
++    <motor name="actuator2_left" joint="joint2_left" ctrlrange="-140 140" />
++    <motor name="actuator3_left" joint="joint3_left" ctrlrange="-90 90" />
++    <motor name="actuator4_left" joint="joint4_left" ctrlrange="-90 90" />
++    <motor name="actuator5_left" joint="joint5_left" ctrlrange="-35 35" />
++    <motor name="actuator6_left" joint="joint6_left" ctrlrange="-35 35" />
++    <motor name="actuator7_left" joint="joint7_left" ctrlrange="-35 35" />
++    <position name="l_sharpa_thumb_cmc_fe_actuator" joint="l_sharpa_thumb_cmc_fe" kp="1.65" kv="0.0621709257" ctrlrange="-0.204611 1.91986218" forcerange="-3.3 3.3" />
++    <position name="l_sharpa_thumb_cmc_aa_actuator" joint="l_sharpa_thumb_cmc_aa" kp="1.65" kv="0.0621709257" ctrlrange="-0.525364 0.43633231" forcerange="-3.3 3.3" />
++    <position name="l_sharpa_thumb_mcp_fe_actuator" joint="l_sharpa_thumb_mcp_fe" kp="0.932" kv="0.0467254312" ctrlrange="-0.5235988 1.421212" forcerange="-1.864 1.864" />
++    <position name="l_sharpa_thumb_ip_actuator" joint="l_sharpa_thumb_ip" kp="0.319" kv="0.0273363611" ctrlrange="-0.5235988 1.74532925" forcerange="-0.638 0.638" />
++    <position name="l_sharpa_index_mcp_fe_actuator" joint="l_sharpa_index_mcp_fe" kp="0.932" kv="0.0467254312" ctrlrange="-0.911024 1.57079633" forcerange="-1.864 1.864" />
++    <position name="l_sharpa_index_mcp_aa_actuator" joint="l_sharpa_index_mcp_aa" kp="0.932" kv="0.0467254312" ctrlrange="-0.390534 0.391474" forcerange="-1.864 1.864" />
++    <position name="l_sharpa_index_pip_actuator" joint="l_sharpa_index_pip" kp="0.319" kv="0.0273363611" ctrlrange="-0.1745329 2.0943951" forcerange="-0.638 0.638" />
++    <position name="l_sharpa_index_dip_actuator" joint="l_sharpa_index_dip" kp="0.18" kv="0.0205343809" ctrlrange="-0.5235988 1.5707963" forcerange="-0.189369 0.189369" />
++    <position name="l_sharpa_middle_mcp_fe_actuator" joint="l_sharpa_middle_mcp_fe" kp="0.932" kv="0.0467254312" ctrlrange="-0.5235988 1.635251" forcerange="-1.864 1.864" />
++    <position name="l_sharpa_middle_mcp_aa_actuator" joint="l_sharpa_middle_mcp_aa" kp="0.932" kv="0.0467254312" ctrlrange="-0.379976 0.413451" forcerange="-1.864 1.864" />
++    <position name="l_sharpa_middle_pip_actuator" joint="l_sharpa_middle_pip" kp="0.319" kv="0.0273363611" ctrlrange="-0.1745329 2.0943951" forcerange="-0.638 0.638" />
++    <position name="l_sharpa_middle_dip_actuator" joint="l_sharpa_middle_dip" kp="0.18" kv="0.0205343809" ctrlrange="-0.5235988 1.5707963" forcerange="-0.189369 0.189369" />
++    <position name="l_sharpa_ring_mcp_fe_actuator" joint="l_sharpa_ring_mcp_fe" kp="0.932" kv="0.0467254312" ctrlrange="-0.5235988 1.607299" forcerange="-1.864 1.864" />
++    <position name="l_sharpa_ring_mcp_aa_actuator" joint="l_sharpa_ring_mcp_aa" kp="0.932" kv="0.0467254312" ctrlrange="-0.390118 0.369753" forcerange="-1.864 1.864" />
++    <position name="l_sharpa_ring_pip_actuator" joint="l_sharpa_ring_pip" kp="0.319" kv="0.0273363611" ctrlrange="-0.1745329 2.0943951" forcerange="-0.638 0.638" />
++    <position name="l_sharpa_ring_dip_actuator" joint="l_sharpa_ring_dip" kp="0.18" kv="0.0205343809" ctrlrange="-0.5235988 1.5707963" forcerange="-0.189369 0.189369" />
++    <position name="l_sharpa_pinky_mcp_fe_actuator" joint="l_sharpa_pinky_mcp_fe" kp="0.932" kv="0.0467254312" ctrlrange="-0.56511 1.57079633" forcerange="-1.864 1.864" />
++    <position name="l_sharpa_pinky_mcp_aa_actuator" joint="l_sharpa_pinky_mcp_aa" kp="0.932" kv="0.0467254312" ctrlrange="-0.34906585 0.34906585" forcerange="-1.864 1.864" />
++    <position name="l_sharpa_pinky_pip_actuator" joint="l_sharpa_pinky_pip" kp="0.319" kv="0.0273363611" ctrlrange="-0.1745329 2.0943951" forcerange="-0.638 0.638" />
++    <position name="l_sharpa_pinky_dip_actuator" joint="l_sharpa_pinky_dip" kp="0.18" kv="0.0205343809" ctrlrange="-0.5235988 1.5707963" forcerange="-0.189369 0.189369" />
++  </actuator>
++  <sensor>
++    <jointpos name="panda/joint1_pos_left" joint="joint1_left" />
++    <jointpos name="panda/joint2_pos_left" joint="joint2_left" />
++    <jointpos name="panda/joint3_pos_left" joint="joint3_left" />
++    <jointpos name="panda/joint4_pos_left" joint="joint4_left" />
++    <jointpos name="panda/joint5_pos_left" joint="joint5_left" />
++    <jointpos name="panda/joint6_pos_left" joint="joint6_left" />
++    <jointpos name="panda/joint7_pos_left" joint="joint7_left" />
++    <jointvel name="panda/joint1_vel_left" joint="joint1_left" />
++    <jointvel name="panda/joint2_vel_left" joint="joint2_left" />
++    <jointvel name="panda/joint3_vel_left" joint="joint3_left" />
++    <jointvel name="panda/joint4_vel_left" joint="joint4_left" />
++    <jointvel name="panda/joint5_vel_left" joint="joint5_left" />
++    <jointvel name="panda/joint6_vel_left" joint="joint6_left" />
++    <jointvel name="panda/joint7_vel_left" joint="joint7_left" />
++    <torque name="panda/joint1_torque_left" site="joint1_left" />
++    <torque name="panda/joint2_torque_left" site="joint2_left" />
++    <torque name="panda/joint3_torque_left" site="joint3_left" />
++    <torque name="panda/joint4_torque_left" site="joint4_left" />
++    <torque name="panda/joint5_torque_left" site="joint5_left" />
++    <torque name="panda/joint6_torque_left" site="joint6_left" />
++    <torque name="panda/joint7_torque_left" site="joint7_left" />
++    <force name="panda/wrist_force_left" site="attachment_site_left" />
++    <framepos name="franka/flange_pos_left" objtype="site" objname="attachment_site_left" />
++    <framequat name="franka/flange_quat_left" objtype="site" objname="attachment_site_left" />
++    <framelinvel name="franka/flange_vel_left" objtype="site" objname="attachment_site_left" />
++    <jointpos name="sharpa_left/l_sharpa_thumb_cmc_fe_pos" joint="l_sharpa_thumb_cmc_fe" />
++    <jointpos name="sharpa_left/l_sharpa_thumb_cmc_aa_pos" joint="l_sharpa_thumb_cmc_aa" />
++    <jointpos name="sharpa_left/l_sharpa_thumb_mcp_fe_pos" joint="l_sharpa_thumb_mcp_fe" />
++    <jointpos name="sharpa_left/l_sharpa_thumb_ip_pos" joint="l_sharpa_thumb_ip" />
++    <jointpos name="sharpa_left/l_sharpa_index_mcp_fe_pos" joint="l_sharpa_index_mcp_fe" />
++    <jointpos name="sharpa_left/l_sharpa_index_mcp_aa_pos" joint="l_sharpa_index_mcp_aa" />
++    <jointpos name="sharpa_left/l_sharpa_index_pip_pos" joint="l_sharpa_index_pip" />
++    <jointpos name="sharpa_left/l_sharpa_index_dip_pos" joint="l_sharpa_index_dip" />
++    <jointpos name="sharpa_left/l_sharpa_middle_mcp_fe_pos" joint="l_sharpa_middle_mcp_fe" />
++    <jointpos name="sharpa_left/l_sharpa_middle_mcp_aa_pos" joint="l_sharpa_middle_mcp_aa" />
++    <jointpos name="sharpa_left/l_sharpa_middle_pip_pos" joint="l_sharpa_middle_pip" />
++    <jointpos name="sharpa_left/l_sharpa_middle_dip_pos" joint="l_sharpa_middle_dip" />
++    <jointpos name="sharpa_left/l_sharpa_ring_mcp_fe_pos" joint="l_sharpa_ring_mcp_fe" />
++    <jointpos name="sharpa_left/l_sharpa_ring_mcp_aa_pos" joint="l_sharpa_ring_mcp_aa" />
++    <jointpos name="sharpa_left/l_sharpa_ring_pip_pos" joint="l_sharpa_ring_pip" />
++    <jointpos name="sharpa_left/l_sharpa_ring_dip_pos" joint="l_sharpa_ring_dip" />
++    <jointpos name="sharpa_left/l_sharpa_pinky_mcp_fe_pos" joint="l_sharpa_pinky_mcp_fe" />
++    <jointpos name="sharpa_left/l_sharpa_pinky_mcp_aa_pos" joint="l_sharpa_pinky_mcp_aa" />
++    <jointpos name="sharpa_left/l_sharpa_pinky_pip_pos" joint="l_sharpa_pinky_pip" />
++    <jointpos name="sharpa_left/l_sharpa_pinky_dip_pos" joint="l_sharpa_pinky_dip" />
++  </sensor>
++</mujoco>
+diff --git a/handson/handson/sim/envs/xmls/rokae_sharpa_right.xml b/handson/handson/sim/envs/xmls/rokae_sharpa_right.xml
+new file mode 100644
+index 0000000..8b11345
+--- /dev/null
++++ b/handson/handson/sim/envs/xmls/rokae_sharpa_right.xml
+@@ -0,0 +1,384 @@
++<?xml version='1.0' encoding='utf-8'?>
++<!-- Generated by crosshand/assets/sharpa_w02/build_rokae_sharpa.py. ROKAE arm from rokae_wuji2_right.xml;
++     Sharpa W02 kinematics from recorded_kinematics.json (Newton recording model MZ-POC2-20260817-URDF-v5,
++     thumb MCP_AA welded at 0); meshes, inertials and effort limits from the official
++     sharpa-robotics/sharpa-urdf-usd-xml W02 MJCF (Apache-2.0); joint ranges = official widened to the
++     recorded demos (joint_ranges.json). Do not edit by hand. -->
++<mujoco model="rokae_sharpa_right">
++  <compiler angle="radian" autolimits="true" boundmass="1e-6" boundinertia="1e-12" />
++  <option timestep=".002" noslip_iterations="0" noslip_tolerance="0" />
++  <asset>
++    <mesh name="right_wrist_fisheye_flange_assembly" file="wrist_fisheye/meshes/wrist_fisheye_flange_assembly.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link0_right_AR5_5_08R_W4C1C9_ZY2_base" file="rokae_arm/meshes/right/AR5-5_08R-W4C1C9-ZY2_base.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link1_right_AR5_5_08R_W4C1C9_ZY2_link1" file="rokae_arm/meshes/right/AR5-5_08R-W4C1C9-ZY2_link1.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link2_right_AR5_5_08R_W4C1C9_ZY2_link2" file="rokae_arm/meshes/right/AR5-5_08R-W4C1C9-ZY2_link2.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link3_right_AR5_5_08R_W4C1C9_ZY2_link3" file="rokae_arm/meshes/right/AR5-5_08R-W4C1C9-ZY2_link3.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link4_right_AR5_5_08R_W4C1C9_ZY2_link4" file="rokae_arm/meshes/right/AR5-5_08R-W4C1C9-ZY2_link4.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link5_right_AR5_5_08R_W4C1C9_ZY2_link5" file="rokae_arm/meshes/right/AR5-5_08R-W4C1C9-ZY2_link5.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link6_right_AR5_5_08R_W4C1C9_ZY2_link6" file="rokae_arm/meshes/right/AR5-5_08R-W4C1C9-ZY2_link6.stl" scale="0.001 0.001 0.001" />
++    <mesh name="rokae_link7_right_AR5_5_08R_W4C1C9_ZY2_link7" file="rokae_arm/meshes/right/AR5-5_08R-W4C1C9-ZY2_link7.stl" scale="0.001 0.001 0.001" />
++    <mesh name="sharpa_right_hand_C_MC_body" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_hand_C_MC_body.STL" />
++    <mesh name="sharpa_right_hand_C_MC_pads" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_hand_C_MC_pads.STL" />
++    <mesh name="sharpa_right_thumb_CMC_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_thumb_CMC_VL.STL" />
++    <mesh name="sharpa_right_thumb_MC" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_thumb_MC.STL" />
++    <mesh name="sharpa_right_thumb_MCP_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_thumb_MCP_VL.STL" />
++    <mesh name="sharpa_right_thumb_PP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_thumb_PP_phalanx.STL" />
++    <mesh name="sharpa_right_thumb_PP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_thumb_PP_cylinder.STL" />
++    <mesh name="sharpa_right_thumb_DP_rigid" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_thumb_DP_rigid.STL" />
++    <mesh name="sharpa_right_thumb_elastomer" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_thumb_elastomer.STL" />
++    <mesh name="sharpa_right_index_MCP_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_index_MCP_VL.STL" />
++    <mesh name="sharpa_right_index_PP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_index_PP_phalanx.STL" />
++    <mesh name="sharpa_right_index_PP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_index_PP_cylinder.STL" />
++    <mesh name="sharpa_right_index_MP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_index_MP_phalanx.STL" />
++    <mesh name="sharpa_right_index_MP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_index_MP_cylinder.STL" />
++    <mesh name="sharpa_right_index_DP_rigid" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_index_DP_rigid.STL" />
++    <mesh name="sharpa_right_index_elastomer" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_index_elastomer.STL" />
++    <mesh name="sharpa_right_middle_MCP_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_middle_MCP_VL.STL" />
++    <mesh name="sharpa_right_middle_PP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_middle_PP_phalanx.STL" />
++    <mesh name="sharpa_right_middle_PP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_middle_PP_cylinder.STL" />
++    <mesh name="sharpa_right_middle_MP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_middle_MP_phalanx.STL" />
++    <mesh name="sharpa_right_middle_MP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_middle_MP_cylinder.STL" />
++    <mesh name="sharpa_right_middle_DP_rigid" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_middle_DP_rigid.STL" />
++    <mesh name="sharpa_right_middle_elastomer" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_middle_elastomer.STL" />
++    <mesh name="sharpa_right_ring_MCP_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_ring_MCP_VL.STL" />
++    <mesh name="sharpa_right_ring_PP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_ring_PP_phalanx.STL" />
++    <mesh name="sharpa_right_ring_PP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_ring_PP_cylinder.STL" />
++    <mesh name="sharpa_right_ring_MP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_ring_MP_phalanx.STL" />
++    <mesh name="sharpa_right_ring_MP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_ring_MP_cylinder.STL" />
++    <mesh name="sharpa_right_ring_DP_rigid" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_ring_DP_rigid.STL" />
++    <mesh name="sharpa_right_ring_elastomer" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_ring_elastomer.STL" />
++    <mesh name="sharpa_right_pinky_MCP_VL" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_pinky_MCP_VL.STL" />
++    <mesh name="sharpa_right_pinky_PP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_pinky_PP_phalanx.STL" />
++    <mesh name="sharpa_right_pinky_PP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_pinky_PP_cylinder.STL" />
++    <mesh name="sharpa_right_pinky_MP_phalanx" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_pinky_MP_phalanx.STL" />
++    <mesh name="sharpa_right_pinky_MP_cylinder" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_pinky_MP_cylinder.STL" />
++    <mesh name="sharpa_right_pinky_DP_rigid" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_pinky_DP_rigid.STL" />
++    <mesh name="sharpa_right_pinky_elastomer" file="../../../../../crosshand/assets/sharpa_w02/d01/mesh/visual/wave/w02/W02_R_meshes/right_pinky_elastomer.STL" />
++  </asset>
++  <worldbody>
++    <body name="base_right" pos="-0.75 -0.065 1.34" quat="0.7071067812 0.7071067812 0 0">
++      <body name="link0_right" pos="0 0 0">
++        <inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12" />
++        <geom type="mesh" mesh="rokae_link0_right_AR5_5_08R_W4C1C9_ZY2_base" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++        <geom type="mesh" mesh="rokae_link0_right_AR5_5_08R_W4C1C9_ZY2_base" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++        <body name="link1_right" pos="0.0 0.0 0.0" quat="1 0 0 0">
++          <joint name="joint1_right" type="hinge" axis="0 0 1" range="-3.1067 3.1067" damping="1" armature="0.01" />
++          <site name="joint1_right" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++          <inertial pos="0.000186 -0.0015429999999999999 0.172784" mass="2.166" fullinertia="0.00329374 0.00258807 0.00314817 2.9e-07 4.8e-07 1.496e-05" />
++          <geom type="mesh" mesh="rokae_link1_right_AR5_5_08R_W4C1C9_ZY2_link1" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++          <geom type="mesh" mesh="rokae_link1_right_AR5_5_08R_W4C1C9_ZY2_link1" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++          <body name="link2_right" pos="0.0 0.0 0.1745" quat="1 0 0 0">
++            <joint name="joint2_right" type="hinge" axis="0 1 0" range="-2.0944 2.0944" damping="1" armature="0.01" />
++            <site name="joint2_right" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++            <inertial pos="1.7e-05 -0.001795 0.10669100000000001" mass="1.903" fullinertia="0.00779827 0.00674843 0.00305518 2.48e-06 2.26e-06 0.00049284" />
++            <geom type="mesh" mesh="rokae_link2_right_AR5_5_08R_W4C1C9_ZY2_link2" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++            <geom type="mesh" mesh="rokae_link2_right_AR5_5_08R_W4C1C9_ZY2_link2" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++            <body name="link3_right" pos="0.0 0.0 0.332" quat="1 0 0 0">
++              <joint name="joint3_right" type="hinge" axis="0 0 1" range="-3.1067 3.1067" damping="1" armature="0.01" />
++              <site name="joint3_right" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++              <inertial pos="0.009022 0.0009 -0.019936" mass="1.845" fullinertia="0.00635592 0.00581609 0.00269115 1.599e-05 0.00029945 4.683e-05" />
++              <geom type="mesh" mesh="rokae_link3_right_AR5_5_08R_W4C1C9_ZY2_link3" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++              <geom type="mesh" mesh="rokae_link3_right_AR5_5_08R_W4C1C9_ZY2_link3" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++              <body name="link4_right" pos="0.0105 0.0 0.0" quat="1 0 0 0">
++                <joint name="joint4_right" type="hinge" axis="0 1 0" range="-1.0472 2.5307" damping="1" armature="0.01" />
++                <site name="joint4_right" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++                <inertial pos="-0.009272 0.002169 0.084042" mass="1.037" fullinertia="0.0029461 0.00244455 0.00140934 2.481e-05 -0.0001185 -0.00022011" />
++                <geom type="mesh" mesh="rokae_link4_right_AR5_5_08R_W4C1C9_ZY2_link4" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++                <geom type="mesh" mesh="rokae_link4_right_AR5_5_08R_W4C1C9_ZY2_link4" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++                <body name="link5_right" pos="-0.0105 0.0 0.278" quat="1 0 0 0">
++                  <joint name="joint5_right" type="hinge" axis="0 0 1" range="-3.1067 3.1067" damping="1" armature="0.01" />
++                  <site name="joint5_right" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++                  <inertial pos="-0.000776 -0.000804 -0.08673399999999999" mass="1.279" fullinertia="0.00240951 0.00200115 0.00158266 4.151e-05 -4.311e-05 -6.491e-05" />
++                  <geom type="mesh" mesh="rokae_link5_right_AR5_5_08R_W4C1C9_ZY2_link5" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++                  <geom type="mesh" mesh="rokae_link5_right_AR5_5_08R_W4C1C9_ZY2_link5" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++                  <body name="link6_right" pos="0.0 0.0 0.0" euler="0.0 0.0 0">
++                    <joint name="joint6_right" type="hinge" axis="0 1 0" range="-1.0472 1.0472" damping="1" armature="0.01" />
++                    <site name="joint6_right" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++                    <inertial pos="-0.005059 -0.00025 -5.5e-05" mass="0.906" fullinertia="0.00061487 0.00074943 0.00076056 9.2e-07 -9.7e-07 -4.7e-07" />
++                    <geom type="mesh" mesh="rokae_link6_right_AR5_5_08R_W4C1C9_ZY2_link6" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++                    <geom type="mesh" mesh="rokae_link6_right_AR5_5_08R_W4C1C9_ZY2_link6" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++                    <body name="link7_right" pos="0.0 0.0 0.0" euler="0.0 0.0 0">
++                      <joint name="joint7_right" type="hinge" axis="1 0 0" range="-1.0472 1.0472" damping="1" armature="0.01" />
++                      <site name="joint7_right" size="0.001" rgba="0.5 0.5 0.5 0.3" group="4" />
++                      <inertial pos="-0.00122 0.0006730000000000001 0.053984000000000004" mass="0.33" fullinertia="0.0004602 0.00068698 0.00043963 -2.66e-06 4.064e-05 4.24e-06" />
++                      <geom type="mesh" mesh="rokae_link7_right_AR5_5_08R_W4C1C9_ZY2_link7" pos="0 0 0" quat="1 0 0 0" group="2" contype="0" conaffinity="0" rgba="0.94 0.94 0.94 1" density="0" />
++                      <geom type="mesh" mesh="rokae_link7_right_AR5_5_08R_W4C1C9_ZY2_link7" pos="0 0 0" quat="1 0 0 0" group="3" contype="1" conaffinity="1" rgba="0.20 0.35 0.90 0.18" density="0" />
++                      <body name="attachment_right" pos="0 0 0.09" quat="1 0 0 0">
++                        <inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12" />
++                        <camera name="handcam_rgb_right" pos="-0.04184658 -0.04184658 0.00988" fovy="60" quat="0.0135101598 -0.0417531678 -0.9505162020 0.3075599101" />
++                        <camera name="handcam_rgb" pos="-0.04184658 -0.04184658 0.00988" fovy="60" quat="0.0135101598 -0.0417531678 -0.9505162020 0.3075599101" />
++                        <camera name="wrist_fisheye_right" pos="-0.04184658 -0.04184658 0.00988" fovy="60" quat="0.0135101598 -0.0417531678 -0.9505162020 0.3075599101" />
++                        <site name="right_wrist_fisheye_optical_site" pos="-0.04184658 -0.04184658 0.00988" size="0.004" rgba="0.1 0.8 0.2 1" group="4" />
++                        <site name="attachment_site_right" quat="0 0 0 1" />
++                        <site name="attachment_site" quat="0 0 0 1" />
++                        <geom name="right_wrist_fisheye_flange_assembly_visual" type="mesh" mesh="right_wrist_fisheye_flange_assembly" pos="0 0 0" quat="0.9238795325 0 0 -0.3826834324" rgba="0.79 0.82 0.93 1" group="2" contype="0" conaffinity="0" density="0" />
++                        <geom name="right_wrist_fisheye_flange_assembly_collision" type="mesh" mesh="right_wrist_fisheye_flange_assembly" pos="0 0 0" quat="0.9238795325 0 0 -0.3826834324" rgba="0.20 0.35 0.90 0.18" group="3" contype="1" conaffinity="1" friction="1 0.005 0.0001" condim="3" solimp="0.95 0.99 0.001" solref="0.004 1" density="0" />
++                        <body name="right_wrist_fisheye_mount" pos="-0.04184658 -0.04184658 0.00988" quat="0.92072123 0.07632701 -0.03161568 -0.38137522" />
++                        <body name="right_hand_mount" pos="0 0 0" quat="0.7071067812 0 0 -0.7071067812">
++                          <body name="right_palm_link">
++                            <inertial pos="-0.00094 -0.00052 0.04252" mass="0.43593" fullinertia="0.00041399994 0.00027281583 0.00022909278 1.091281e-05 -6.323e-08 -1.605438e-05" />
++                            <geom name="right_palm_link_hand_C_MC__visual_01" type="mesh" mesh="sharpa_right_hand_C_MC_body" pos="0.002 0 0" quat="1 0 0 0" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                            <geom name="right_palm_link_hand_C_MC__visual_02" type="mesh" mesh="sharpa_right_hand_C_MC_pads" pos="0.002 0 0" quat="1 0 0 0" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                            <geom name="right_palm_link_hand_C_MC__collision_01" type="mesh" mesh="sharpa_right_hand_C_MC_body" pos="0.002 0 0" quat="1 0 0 0" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                            <geom name="right_palm_link_hand_C_MC__collision_02" type="mesh" mesh="sharpa_right_hand_C_MC_pads" pos="0.002 0 0" quat="1 0 0 0" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                            <body name="right_finger1_link1" pos="0.01 0.018 0.016" quat="2.6e-06 0.70710547 0.70710809 2.6e-06">
++                              <inertial pos="-0.000610000029 0.00090999998 1.33773e-08" mass="0.00452" fullinertia="2.542e-07 2.0855e-07 3.31e-07 1.07000161e-09 -9.98426957e-12 -1.80005461e-12" />
++                              <joint name="r_sharpa_thumb_cmc_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.194866 1.970605" actuatorfrcrange="-3.3 3.3" />
++                              <geom name="right_finger1_link1_thumb_CMC_VL__visual_01" type="mesh" mesh="sharpa_right_thumb_CMC_VL" pos="0 0 0" quat="1 7.35016037e-06 6.81193996e-12 1.6017218e-08" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                              <geom name="right_finger1_link1_thumb_CMC_VL__collision_01" type="mesh" mesh="sharpa_right_thumb_CMC_VL" pos="0 0 0" quat="1 7.35016037e-06 6.81193996e-12 1.6017218e-08" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                              <body name="right_finger1_link2" pos="0 0 0" quat="-0.70710547 0.70710809 0 0">
++                                <inertial pos="0.0282438285 0.0139609162 0.00468028527" mass="0.07688" fullinertia="1.41233069e-05 1.28992315e-05 2.03197316e-05 -5.8797809e-06 -7.19065153e-07 -1.12038533e-06" />
++                                <joint name="r_sharpa_thumb_cmc_aa" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.623141 0.43633231" actuatorfrcrange="-3.3 3.3" />
++                                <geom name="right_finger1_link2_thumb_MC__visual_01" type="mesh" mesh="sharpa_right_thumb_MC" pos="-3.46944695e-18 0 0" quat="0.939692912 6.91646667e-06 -3.7907337e-06 0.342019344" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="right_finger1_link2_thumb_MC__collision_01" type="mesh" mesh="sharpa_right_thumb_MC" pos="-3.46944695e-18 0 0" quat="0.939692912 6.91646667e-06 -3.7907337e-06 0.342019344" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <body name="right_finger1_link3" pos="0.044437 0.034162 0.0065778" quat="0.92541653 0.16317788 0.05939174 0.33682316">
++                                  <inertial pos="0.0189216093 -0.000685667828 0.000367109174" mass="0.03734" fullinertia="1.60743777e-06 6.39960603e-06 6.54222636e-06 2.6874675e-08 -1.4363572e-07 -9.8304703e-10" />
++                                  <joint name="r_sharpa_thumb_mcp_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.610795 1.3962634" actuatorfrcrange="-1.864 1.864" />
++                                  <geom name="right_finger1_link3_thumb_MCP_VL__visual_01" type="mesh" mesh="sharpa_right_thumb_MCP_VL" pos="2.9070134e-07 -8.30432413e-08 7.10223818e-07" quat="0.984807856 5.29591664e-06 -3.6411487e-06 -0.173647596" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="right_finger1_link3_thumb_MCP_VL__collision_01" type="mesh" mesh="sharpa_right_thumb_MCP_VL" pos="2.9070134e-07 -8.30432413e-08 7.10223818e-07" quat="0.984807856 5.29591664e-06 -3.6411487e-06 -0.173647596" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="right_finger1_link3_thumb_PP__visual_01" type="mesh" mesh="sharpa_right_thumb_PP_phalanx" pos="2.9070134e-07 -8.30432413e-08 7.10223818e-07" quat="0.696366779 -0.696361847 0.122785043 -0.122789742" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="right_finger1_link3_thumb_PP__visual_02" type="mesh" mesh="sharpa_right_thumb_PP_cylinder" pos="2.9070134e-07 -8.30432413e-08 7.10223818e-07" quat="0.696366779 -0.696361847 0.122785043 -0.122789742" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="right_finger1_link3_thumb_PP__collision_01" type="mesh" mesh="sharpa_right_thumb_PP_phalanx" pos="2.9070134e-07 -8.30432413e-08 7.10223818e-07" quat="0.696366779 -0.696361847 0.122785043 -0.122789742" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="right_finger1_link3_thumb_PP__collision_02" type="mesh" mesh="sharpa_right_thumb_PP_cylinder" pos="2.9070134e-07 -8.30432413e-08 7.10223818e-07" quat="0.696366779 -0.696361847 0.122785043 -0.122789742" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <body name="right_finger1_link4" pos="0.035 0 0" quat="1 0 0 0">
++                                    <inertial pos="0.00867017574 -0.00176963332 -0.000238967748" mass="0.00884" fullinertia="2.57200171e-07 6.44450037e-07 6.44319792e-07 6.70806765e-09 -1.56129487e-08 1.82997001e-09" />
++                                    <joint name="r_sharpa_thumb_ip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.74532925" actuatorfrcrange="-0.638 0.638" />
++                                    <geom name="right_finger1_link4_thumb_DP__visual_01" type="mesh" mesh="sharpa_right_thumb_DP_rigid" pos="1.64440617e-07 3.18199631e-07 9.81636273e-07" quat="1 4.6939332e-06 -3.87730473e-06 2.66586778e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                    <geom name="right_finger1_link4_thumb_DP__collision_01" type="mesh" mesh="sharpa_right_thumb_DP_rigid" pos="1.64440617e-07 3.18199631e-07 9.81636273e-07" quat="1 4.6939332e-06 -3.87730473e-06 2.66586778e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <geom name="right_finger1_link4_thumb_elastomer__visual_01" type="mesh" mesh="sharpa_right_thumb_elastomer" pos="1.64440617e-07 3.18199631e-07 9.81636273e-07" quat="0.499992545 0.500001741 -0.500002953 0.500002761" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                                    <geom name="right_finger1_link4_thumb_elastomer__collision_01" type="mesh" mesh="sharpa_right_thumb_elastomer" pos="1.64440617e-07 3.18199631e-07 9.81636273e-07" quat="0.499992545 0.500001741 -0.500002953 0.500002761" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <site name="right_finger1_tip" pos="0.0267406074 4.60771628e-07 1.18899863e-06" quat="0.499998259 0.499999075 0.499997047 0.500005619" group="3" size="0.002" rgba="1 0 0 1" />
++                                  </body>
++                                </body>
++                              </body>
++                            </body>
++                            <body name="right_finger2_link1" pos="0.002 0.031 0.078" quat="-0.47770559 0.52134174 0.52134013 0.47770768">
++                              <inertial pos="-0.000643985526 0.000628158134 3.27344737e-08" mass="0.00315" fullinertia="1.2705979e-07 1.08420211e-07 1.72169999e-07 -5.60170764e-09 1.42446862e-11 5.05336809e-12" />
++                              <joint name="r_sharpa_index_mcp_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.57079633" actuatorfrcrange="-1.864 1.864" />
++                              <geom name="right_finger2_link1_index_MCP_VL__visual_01" type="mesh" mesh="sharpa_right_index_MCP_VL" pos="0 4.33680869e-19 -3.46944695e-18" quat="0.984805684 5.65680398e-06 1.81632334e-05 -0.173659912" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                              <geom name="right_finger2_link1_index_MCP_VL__collision_01" type="mesh" mesh="sharpa_right_index_MCP_VL" pos="0 4.33680869e-19 -3.46944695e-18" quat="0.984805684 5.65680398e-06 1.81632334e-05 -0.173659912" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                              <body name="right_finger2_link2" pos="0 0 0" quat="-0.70710547 0.70710809 0 0">
++                                <inertial pos="0.0268043028 -0.000359041834 -0.00103036011" mass="0.03778" fullinertia="1.47317104e-06 7.91035137e-06 7.74940759e-06 1.64446763e-07 2.69270088e-08 4.7126512e-09" />
++                                <joint name="r_sharpa_index_mcp_aa" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.697984 0.424034" actuatorfrcrange="-1.864 1.864" />
++                                <geom name="right_finger2_link2_index_PP__visual_01" type="mesh" mesh="sharpa_right_index_PP_phalanx" pos="0 -3.46944695e-18 0" quat="0.984805684 5.67257783e-06 0.173659912 1.88039035e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="right_finger2_link2_index_PP__visual_02" type="mesh" mesh="sharpa_right_index_PP_cylinder" pos="0 -3.46944695e-18 0" quat="0.984805684 5.67257783e-06 0.173659912 1.88039035e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="right_finger2_link2_index_PP__collision_01" type="mesh" mesh="sharpa_right_index_PP_phalanx" pos="0 -3.46944695e-18 0" quat="0.984805684 5.67257783e-06 0.173659912 1.88039035e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <geom name="right_finger2_link2_index_PP__collision_02" type="mesh" mesh="sharpa_right_index_PP_cylinder" pos="0 -3.46944695e-18 0" quat="0.984805684 5.67257783e-06 0.173659912 1.88039035e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <body name="right_finger2_link3" pos="0.045 0 0" quat="0.70710547 0.70710809 0 0">
++                                  <inertial pos="0.0155798764 -0.000721241988 0.000467862954" mass="0.02207" fullinertia="6.18768873e-07 2.2195539e-06 2.19347722e-06 -9.15568964e-08 -1.07236567e-07 -8.49421689e-09" />
++                                  <joint name="r_sharpa_index_pip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.1745329 2.0943951" actuatorfrcrange="-0.638 0.638" />
++                                  <geom name="right_finger2_link3_index_MP__visual_01" type="mesh" mesh="sharpa_right_index_MP_phalanx" pos="-1.25848503e-07 -9.27046257e-07 -1.57798681e-06" quat="1 8.83568136e-06 1.75331424e-05 -9.84085549e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="right_finger2_link3_index_MP__visual_02" type="mesh" mesh="sharpa_right_index_MP_cylinder" pos="-1.25848503e-07 -9.27046257e-07 -1.57798681e-06" quat="1 8.83568136e-06 1.75331424e-05 -9.84085549e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="right_finger2_link3_index_MP__collision_01" type="mesh" mesh="sharpa_right_index_MP_phalanx" pos="-1.25848503e-07 -9.27046257e-07 -1.57798681e-06" quat="1 8.83568136e-06 1.75331424e-05 -9.84085549e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="right_finger2_link3_index_MP__collision_02" type="mesh" mesh="sharpa_right_index_MP_cylinder" pos="-1.25848503e-07 -9.27046257e-07 -1.57798681e-06" quat="1 8.83568136e-06 1.75331424e-05 -9.84085549e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <body name="right_finger2_link4" pos="0.027 0 0" quat="1 0 0 0">
++                                    <inertial pos="0.00786983586 -0.00157160963 -0.000212828498" mass="0.00688" fullinertia="1.5837973e-07 4.3013962e-07 4.2827065e-07 9.11552817e-09 -8.9603631e-09 5.99889936e-10" />
++                                    <joint name="r_sharpa_index_dip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.5707963" actuatorfrcrange="-0.189369 0.189369" />
++                                    <geom name="right_finger2_link4_index_DP__visual_01" type="mesh" mesh="sharpa_right_index_DP_rigid" pos="-1.25870333e-07 -1.45844409e-06 -2.5247812e-06" quat="1 8.83568136e-06 1.75331424e-05 -9.84085549e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                    <geom name="right_finger2_link4_index_DP__collision_01" type="mesh" mesh="sharpa_right_index_DP_rigid" pos="-1.25870333e-07 -1.45844409e-06 -2.5247812e-06" quat="1 8.83568136e-06 1.75331424e-05 -9.84085549e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <geom name="right_finger2_link4_index_elastomer__visual_01" type="mesh" mesh="sharpa_right_index_elastomer" pos="-1.25870333e-07 -1.45844409e-06 -2.5247812e-06" quat="0.500007432 0.500008264 -0.500000572 0.499983732" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                                    <geom name="right_finger2_link4_index_elastomer__collision_01" type="mesh" mesh="sharpa_right_index_elastomer" pos="-1.25870333e-07 -1.45844409e-06 -2.5247812e-06" quat="0.500007432 0.500008264 -0.500000572 0.499983732" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <site name="right_finger2_tip" pos="0.0249663674 -1.94981966e-06 -3.40026771e-06" quat="0.499991736 0.500018105 0.499999428 0.499990731" group="3" size="0.002" rgba="1 0 0 1" />
++                                  </body>
++                                </body>
++                              </body>
++                            </body>
++                            <body name="right_finger3_link1" pos="0 0.01 0.085" quat="-0.49785185 0.50213898 0.50213713 0.49785367">
++                              <inertial pos="-0.0006439577 0.000628162423 5.5182992e-06" mass="0.00315" fullinertia="1.27063247e-07 1.08420285e-07 1.72166468e-07 -5.60157469e-09 3.99364029e-10 5.39939608e-11" />
++                              <joint name="r_sharpa_middle_mcp_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.57079633" actuatorfrcrange="-1.864 1.864" />
++                              <geom name="right_finger3_link1_middle_MCP_VL__visual_01" type="mesh" mesh="sharpa_right_middle_MCP_VL" pos="0 6.6174449e-24 0" quat="0.984796066 -0.000744199539 0.00421954224 -0.173661597" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                              <geom name="right_finger3_link1_middle_MCP_VL__collision_01" type="mesh" mesh="sharpa_right_middle_MCP_VL" pos="0 6.6174449e-24 0" quat="0.984796066 -0.000744199539 0.00421954224 -0.173661597" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                              <body name="right_finger3_link2" pos="0 0 0" quat="-0.70710547 0.70710809 0 0">
++                                <inertial pos="0.0268063843 -0.000130260334 -0.00103053141" mass="0.03778" fullinertia="1.47083321e-06 7.91268973e-06 7.74940706e-06 1.09481104e-07 2.69245242e-08 4.93870937e-09" />
++                                <joint name="r_sharpa_middle_mcp_aa" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.42424 0.479204" actuatorfrcrange="-1.864 1.864" />
++                                <geom name="right_finger3_link2_middle_PP__visual_01" type="mesh" mesh="sharpa_right_middle_PP_phalanx" pos="0 0 0" quat="0.984796066 -0.000744183766 0.173661581 0.00422018292" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="right_finger3_link2_middle_PP__visual_02" type="mesh" mesh="sharpa_right_middle_PP_cylinder" pos="0 0 0" quat="0.984796066 -0.000744183766 0.173661581 0.00422018292" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="right_finger3_link2_middle_PP__collision_01" type="mesh" mesh="sharpa_right_middle_PP_phalanx" pos="0 0 0" quat="0.984796066 -0.000744183766 0.173661581 0.00422018292" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <geom name="right_finger3_link2_middle_PP__collision_02" type="mesh" mesh="sharpa_right_middle_PP_cylinder" pos="0 0 0" quat="0.984796066 -0.000744183766 0.173661581 0.00422018292" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <body name="right_finger3_link3" pos="0.045 0 0" quat="0.70710547 0.70710809 0 0">
++                                  <inertial pos="0.0155816584 -0.000721637123 -4.92175892e-05" mass="0.02207" fullinertia="6.17051846e-07 2.21955482e-06 2.19519333e-06 -9.1617297e-08 -9.37790178e-08 -7.71225012e-09" />
++                                  <joint name="r_sharpa_middle_pip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.1745329 2.0943951" actuatorfrcrange="-0.638 0.638" />
++                                  <geom name="right_finger3_link3_middle_MP__visual_01" type="mesh" mesh="sharpa_right_middle_MP_phalanx" pos="-1.77856115e-06 -1.22673041e-06 -0.000385671927" quat="0.999990818 -5.7994724e-08 0.00428529496 -1.31704062e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="right_finger3_link3_middle_MP__visual_02" type="mesh" mesh="sharpa_right_middle_MP_cylinder" pos="-1.77856115e-06 -1.22673041e-06 -0.000385671927" quat="0.999990818 -5.7994724e-08 0.00428529496 -1.31704062e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="right_finger3_link3_middle_MP__collision_01" type="mesh" mesh="sharpa_right_middle_MP_phalanx" pos="-1.77856115e-06 -1.22673041e-06 -0.000385671927" quat="0.999990818 -5.7994724e-08 0.00428529496 -1.31704062e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="right_finger3_link3_middle_MP__collision_02" type="mesh" mesh="sharpa_right_middle_MP_cylinder" pos="-1.77856115e-06 -1.22673041e-06 -0.000385671927" quat="0.999990818 -5.7994724e-08 0.00428529496 -1.31704062e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <body name="right_finger3_link4" pos="0.027 0 0" quat="1 0 0 0">
++                                    <inertial pos="0.00786509958 -0.00157214524 -0.000894517582" mass="0.00688" fullinertia="1.58246555e-07 4.3013952e-07 4.28403925e-07 9.12196789e-09 -6.65566026e-09 5.2207552e-10" />
++                                    <joint name="r_sharpa_middle_dip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.5707963" actuatorfrcrange="-0.189369 0.189369" />
++                                    <geom name="right_finger3_link4_middle_DP__visual_01" type="mesh" mesh="sharpa_right_middle_DP_rigid" pos="-2.77021317e-06 -1.93793923e-06 -0.00061707573" quat="0.999990818 -5.7994724e-08 0.00428529496 -1.31704062e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                    <geom name="right_finger3_link4_middle_DP__collision_01" type="mesh" mesh="sharpa_right_middle_DP_rigid" pos="-2.77021317e-06 -1.93793923e-06 -0.00061707573" quat="0.999990818 -5.7994724e-08 0.00428529496 -1.31704062e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <geom name="right_finger3_link4_middle_elastomer__visual_01" type="mesh" mesh="sharpa_right_middle_elastomer" pos="-2.77021317e-06 -1.93793923e-06 -0.00061707573" quat="0.502142834 0.50213145 -0.497859326 0.497848042" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                                    <geom name="right_finger3_link4_middle_elastomer__collision_01" type="mesh" mesh="sharpa_right_middle_elastomer" pos="-2.77021317e-06 -1.93793923e-06 -0.00061707573" quat="0.502142834 0.50213145 -0.497859326 0.497848042" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <site name="right_finger3_tip" pos="0.0249628061 -2.59558332e-06 -0.000831051341" quat="0.497859376 0.502144613 0.5021315 0.497846147" group="3" size="0.002" rgba="1 0 0 1" />
++                                  </body>
++                                </body>
++                              </body>
++                            </body>
++                            <body name="right_finger4_link1" pos="0.002 -0.011 0.081" quat="-0.52134001 0.47770748 0.47770572 0.52134192">
++                              <inertial pos="-0.000643985521 0.00062815814 -2.54660593e-08" mass="0.00315" fullinertia="1.27059788e-07 1.08420211e-07 1.72170001e-07 -5.60170792e-09 1.11906271e-11 5.9742738e-12" />
++                              <joint name="r_sharpa_ring_mcp_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.57079633" actuatorfrcrange="-1.864 1.864" />
++                              <geom name="right_finger4_link1_ring_MCP_VL__visual_01" type="mesh" mesh="sharpa_right_ring_MCP_VL" pos="0 -4.33680869e-19 1.30104261e-18" quat="0.984805683 1.60454698e-06 -1.822471e-05 -0.173659916" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                              <geom name="right_finger4_link1_ring_MCP_VL__collision_01" type="mesh" mesh="sharpa_right_ring_MCP_VL" pos="0 -4.33680869e-19 1.30104261e-18" quat="0.984805683 1.60454698e-06 -1.822471e-05 -0.173659916" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                              <body name="right_finger4_link2" pos="0 0 0" quat="-0.70710547 0.70710809 0 0">
++                                <inertial pos="0.0268042775 -0.000360946421 -0.00103035292" mass="0.03778" fullinertia="1.47319418e-06 7.91032843e-06 7.74940739e-06 1.64899611e-07 2.69239984e-08 4.70743956e-09" />
++                                <joint name="r_sharpa_ring_mcp_aa" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.426993 0.493415" actuatorfrcrange="-1.864 1.864" />
++                                <geom name="right_finger4_link2_ring_PP__visual_01" type="mesh" mesh="sharpa_right_ring_PP_phalanx" pos="0 0 -4.33680869e-19" quat="0.984805683 1.62032083e-06 0.173659916 -1.758404e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="right_finger4_link2_ring_PP__visual_02" type="mesh" mesh="sharpa_right_ring_PP_cylinder" pos="0 0 -4.33680869e-19" quat="0.984805683 1.62032083e-06 0.173659916 -1.758404e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="right_finger4_link2_ring_PP__collision_01" type="mesh" mesh="sharpa_right_ring_PP_phalanx" pos="0 0 -4.33680869e-19" quat="0.984805683 1.62032083e-06 0.173659916 -1.758404e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <geom name="right_finger4_link2_ring_PP__collision_02" type="mesh" mesh="sharpa_right_ring_PP_cylinder" pos="0 0 -4.33680869e-19" quat="0.984805683 1.62032083e-06 0.173659916 -1.758404e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <body name="right_finger4_link3" pos="0.045 0 0" quat="0.70710547 0.70710809 0 0">
++                                  <inertial pos="0.0155798434 -0.000721232803 0.000472134329" mass="0.02207" fullinertia="6.18783948e-07 2.21955356e-06 2.1934625e-06 -9.15584983e-08 -1.07345321e-07 -8.50118693e-09" />
++                                  <joint name="r_sharpa_ring_pip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.1745329 2.0943951" actuatorfrcrange="-0.638 0.638" />
++                                  <geom name="right_finger4_link3_ring_MP__visual_01" type="mesh" mesh="sharpa_right_ring_MP_phalanx" pos="-1.25848717e-07 -9.27422449e-07 1.58384397e-06" quat="1 -1.47378571e-06 -1.7598298e-05 -9.84490643e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="right_finger4_link3_ring_MP__visual_02" type="mesh" mesh="sharpa_right_ring_MP_cylinder" pos="-1.25848717e-07 -9.27422449e-07 1.58384397e-06" quat="1 -1.47378571e-06 -1.7598298e-05 -9.84490643e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="right_finger4_link3_ring_MP__collision_01" type="mesh" mesh="sharpa_right_ring_MP_phalanx" pos="-1.25848717e-07 -9.27422449e-07 1.58384397e-06" quat="1 -1.47378571e-06 -1.7598298e-05 -9.84490643e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="right_finger4_link3_ring_MP__collision_02" type="mesh" mesh="sharpa_right_ring_MP_cylinder" pos="-1.25848717e-07 -9.27422449e-07 1.58384397e-06" quat="1 -1.47378571e-06 -1.7598298e-05 -9.84490643e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <body name="right_finger4_link4" pos="0.027 0 0" quat="1 0 0 0">
++                                    <inertial pos="0.00786985204 -0.0015660827 -0.000245055156" mass="0.00688" fullinertia="1.58380983e-07 4.30109561e-07 4.28299456e-07 9.32936352e-09 -8.75679308e-09 6.44962e-10" />
++                                    <joint name="r_sharpa_ring_dip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.5707963" actuatorfrcrange="-0.189369 0.189369" />
++                                    <geom name="right_finger4_link4_ring_DP__visual_01" type="mesh" mesh="sharpa_right_ring_DP_rigid" pos="-1.25870674e-07 -1.459046e-06 2.53415284e-06" quat="0.999927037 0.0120797324 -1.7715952e-05 -9.63157928e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                    <geom name="right_finger4_link4_ring_DP__collision_01" type="mesh" mesh="sharpa_right_ring_DP_rigid" pos="-1.25870674e-07 -1.459046e-06 2.53415284e-06" quat="0.999927037 0.0120797324 -1.7715952e-05 -9.63157928e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <geom name="right_finger4_link4_ring_elastomer__visual_01" type="mesh" mesh="sharpa_right_ring_elastomer" pos="-1.25870674e-07 -1.459046e-06 2.53415284e-06" quat="0.493917774 0.505989689 -0.506017081 0.493929531" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                                    <geom name="right_finger4_link4_ring_elastomer__collision_01" type="mesh" mesh="sharpa_right_ring_elastomer" pos="-1.25870674e-07 -1.459046e-06 2.53415284e-06" quat="0.493917774 0.505989689 -0.506017081 0.493929531" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <site name="right_finger4_tip" pos="0.0249663674 -1.95063028e-06 3.41288914e-06" quat="0.493937326 0.505999343 0.493909979 0.506007427" group="3" size="0.002" rgba="1 0 0 1" />
++                                  </body>
++                                </body>
++                              </body>
++                            </body>
++                            <body name="right_finger5_link1" pos="0.004 -0.031 0.073" quat="-0.54166591 0.45453024 0.45452855 0.54166788">
++                              <inertial pos="-0.00064398623 0.00062815741 6.49994207e-08" mass="0.00315" fullinertia="1.27059803e-07 1.08420198e-07 1.72169999e-07 -5.60168721e-09 1.46529745e-11 2.75010714e-12" />
++                              <joint name="r_sharpa_pinky_mcp_fe" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.822672 1.598169" actuatorfrcrange="-1.864 1.864" />
++                              <geom name="right_finger5_link1_pinky_MCP_VL__visual_01" type="mesh" mesh="sharpa_right_pinky_MCP_VL" pos="1.38777878e-17 0 -3.46944695e-18" quat="0.984805781 2.28510503e-05 2.81442948e-05 -0.173659359" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                              <geom name="right_finger5_link1_pinky_MCP_VL__collision_01" type="mesh" mesh="sharpa_right_pinky_MCP_VL" pos="1.38777878e-17 0 -3.46944695e-18" quat="0.984805781 2.28510503e-05 2.81442948e-05 -0.173659359" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                              <body name="right_finger5_link2" pos="0 0 0" quat="-0.70710547 0.70710809 0 0">
++                                <inertial pos="0.0268043088 -0.000358636501 -0.00103034343" mass="0.03778" fullinertia="1.47316648e-06 7.91035552e-06 7.749408e-06 1.64357648e-07 2.69260397e-08 4.71921273e-09" />
++                                <joint name="r_sharpa_pinky_mcp_aa" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.400449 0.591705" actuatorfrcrange="-1.864 1.864" />
++                                <geom name="right_finger5_link2_pinky_PP__visual_01" type="mesh" mesh="sharpa_right_pinky_PP_phalanx" pos="1.38777878e-17 3.46944695e-18 0" quat="0.984805781 2.28668242e-05 0.173659359 2.87849628e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="right_finger5_link2_pinky_PP__visual_02" type="mesh" mesh="sharpa_right_pinky_PP_cylinder" pos="1.38777878e-17 3.46944695e-18 0" quat="0.984805781 2.28668242e-05 0.173659359 2.87849628e-05" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                <geom name="right_finger5_link2_pinky_PP__collision_01" type="mesh" mesh="sharpa_right_pinky_PP_phalanx" pos="1.38777878e-17 3.46944695e-18 0" quat="0.984805781 2.28668242e-05 0.173659359 2.87849628e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <geom name="right_finger5_link2_pinky_PP__collision_02" type="mesh" mesh="sharpa_right_pinky_PP_cylinder" pos="1.38777878e-17 3.46944695e-18 0" quat="0.984805781 2.28668242e-05 0.173659359 2.87849628e-05" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                <body name="right_finger5_link3" pos="0.045 0 0" quat="0.70710547 0.70710809 0 0">
++                                  <inertial pos="0.0155798837 -0.000721191469 0.000467006879" mass="0.02207" fullinertia="6.18766143e-07 2.21955433e-06 2.19347952e-06 -9.15548056e-08 -1.07218422e-07 -8.49211061e-09" />
++                                  <joint name="r_sharpa_pinky_pip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.1745329 2.0943951" actuatorfrcrange="-0.638 0.638" />
++                                  <geom name="right_finger5_link3_pinky_MP__visual_01" type="mesh" mesh="sharpa_right_pinky_MP_phalanx" pos="-1.25873304e-07 -8.76487134e-07 -2.19392923e-06" quat="0.999999999 2.75019154e-05 2.43767809e-05 -9.27960138e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="right_finger5_link3_pinky_MP__visual_02" type="mesh" mesh="sharpa_right_pinky_MP_cylinder" pos="-1.25873304e-07 -8.76487134e-07 -2.19392923e-06" quat="0.999999999 2.75019154e-05 2.43767809e-05 -9.27960138e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                  <geom name="right_finger5_link3_pinky_MP__collision_01" type="mesh" mesh="sharpa_right_pinky_MP_phalanx" pos="-1.25873304e-07 -8.76487134e-07 -2.19392923e-06" quat="0.999999999 2.75019154e-05 2.43767809e-05 -9.27960138e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <geom name="right_finger5_link3_pinky_MP__collision_02" type="mesh" mesh="sharpa_right_pinky_MP_cylinder" pos="-1.25873304e-07 -8.76487134e-07 -2.19392923e-06" quat="0.999999999 2.75019154e-05 2.43767809e-05 -9.27960138e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                  <body name="right_finger5_link4" pos="0.027 0 0" quat="1 0 0 0">
++                                    <inertial pos="0.0078698347 -0.00157151205 -0.000213980338" mass="0.00688" fullinertia="1.58379464e-07 4.30139596e-07 4.2827094e-07 9.11556591e-09 -8.95632949e-09 5.99824889e-10" />
++                                    <joint name="r_sharpa_pinky_dip" type="hinge" pos="0 0 0" axis="0 0 1" range="-0.5235988 1.5707963" actuatorfrcrange="-0.189369 0.189369" />
++                                    <geom name="right_finger5_link4_pinky_DP__visual_01" type="mesh" mesh="sharpa_right_pinky_DP_rigid" pos="-1.25910043e-07 -1.37754941e-06 -3.51028918e-06" quat="0.999999999 2.75019154e-05 2.43767809e-05 -9.27960138e-06" group="1" contype="0" conaffinity="0" density="0" rgba="0.79 0.82 0.93 1" />
++                                    <geom name="right_finger5_link4_pinky_DP__collision_01" type="mesh" mesh="sharpa_right_pinky_DP_rigid" pos="-1.25910043e-07 -1.37754941e-06 -3.51028918e-06" quat="0.999999999 2.75019154e-05 2.43767809e-05 -9.27960138e-06" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <geom name="right_finger5_link4_pinky_elastomer__visual_01" type="mesh" mesh="sharpa_right_pinky_elastomer" pos="-1.25910043e-07 -1.37754941e-06 -3.51028918e-06" quat="0.50000124 0.500021299 -0.500006202 0.499971257" group="1" contype="0" conaffinity="0" density="0" rgba="0.87 0.87 0.89 1" />
++                                    <geom name="right_finger5_link4_pinky_elastomer__collision_01" type="mesh" mesh="sharpa_right_pinky_elastomer" pos="-1.25910043e-07 -1.37754941e-06 -3.51028918e-06" quat="0.50000124 0.500021299 -0.500006202 0.499971257" group="2" rgba="0.20 0.35 0.90 0.18" contype="2" conaffinity="5" friction="4.5 0.5 0.002" condim="4" solref="0.004 1" solimp="0.95 0.99 0.001 0.5 2" priority="1" />
++                                    <site name="right_finger5_tip" pos="0.0249663673 -1.84087414e-06 -4.72750739e-06" quat="0.4999787 0.500030579 0.499993797 0.499996922" group="3" size="0.002" rgba="1 0 0 1" />
++                                  </body>
++                                </body>
++                              </body>
++                            </body>
++                          </body>
++                        </body>
++                      </body>
++                    </body>
++                  </body>
++                </body>
++              </body>
++            </body>
++          </body>
++        </body>
++      </body>
++    </body>
++  </worldbody>
++  <contact>
++    <exclude body1="link0_right" body2="link1_right" />
++    <exclude body1="link5_right" body2="link7_right" />
++    <exclude body1="attachment_right" body2="right_palm_link" />
++    <exclude body1="link7_right" body2="right_palm_link" />
++    <exclude body1="right_palm_link" body2="right_finger1_link2" />
++    <exclude body1="right_palm_link" body2="right_finger1_link3" />
++    <exclude body1="right_palm_link" body2="right_finger2_link2" />
++    <exclude body1="right_palm_link" body2="right_finger3_link2" />
++    <exclude body1="right_palm_link" body2="right_finger4_link2" />
++    <exclude body1="right_palm_link" body2="right_finger5_link2" />
++  </contact>
++  <actuator>
++    <motor name="actuator1_right" joint="joint1_right" ctrlrange="-140 140" />
++    <motor name="actuator2_right" joint="joint2_right" ctrlrange="-140 140" />
++    <motor name="actuator3_right" joint="joint3_right" ctrlrange="-90 90" />
++    <motor name="actuator4_right" joint="joint4_right" ctrlrange="-90 90" />
++    <motor name="actuator5_right" joint="joint5_right" ctrlrange="-35 35" />
++    <motor name="actuator6_right" joint="joint6_right" ctrlrange="-35 35" />
++    <motor name="actuator7_right" joint="joint7_right" ctrlrange="-35 35" />
++    <position name="r_sharpa_thumb_cmc_fe_actuator" joint="r_sharpa_thumb_cmc_fe" kp="1.65" kv="0.0621709257" ctrlrange="-0.194866 1.970605" forcerange="-3.3 3.3" />
++    <position name="r_sharpa_thumb_cmc_aa_actuator" joint="r_sharpa_thumb_cmc_aa" kp="1.65" kv="0.0621709257" ctrlrange="-0.623141 0.43633231" forcerange="-3.3 3.3" />
++    <position name="r_sharpa_thumb_mcp_fe_actuator" joint="r_sharpa_thumb_mcp_fe" kp="0.932" kv="0.0467254312" ctrlrange="-0.610795 1.3962634" forcerange="-1.864 1.864" />
++    <position name="r_sharpa_thumb_ip_actuator" joint="r_sharpa_thumb_ip" kp="0.319" kv="0.0273363611" ctrlrange="-0.5235988 1.74532925" forcerange="-0.638 0.638" />
++    <position name="r_sharpa_index_mcp_fe_actuator" joint="r_sharpa_index_mcp_fe" kp="0.932" kv="0.0467254312" ctrlrange="-0.5235988 1.57079633" forcerange="-1.864 1.864" />
++    <position name="r_sharpa_index_mcp_aa_actuator" joint="r_sharpa_index_mcp_aa" kp="0.932" kv="0.0467254312" ctrlrange="-0.697984 0.424034" forcerange="-1.864 1.864" />
++    <position name="r_sharpa_index_pip_actuator" joint="r_sharpa_index_pip" kp="0.319" kv="0.0273363611" ctrlrange="-0.1745329 2.0943951" forcerange="-0.638 0.638" />
++    <position name="r_sharpa_index_dip_actuator" joint="r_sharpa_index_dip" kp="0.18" kv="0.0205343809" ctrlrange="-0.5235988 1.5707963" forcerange="-0.189369 0.189369" />
++    <position name="r_sharpa_middle_mcp_fe_actuator" joint="r_sharpa_middle_mcp_fe" kp="0.932" kv="0.0467254312" ctrlrange="-0.5235988 1.57079633" forcerange="-1.864 1.864" />
++    <position name="r_sharpa_middle_mcp_aa_actuator" joint="r_sharpa_middle_mcp_aa" kp="0.932" kv="0.0467254312" ctrlrange="-0.42424 0.479204" forcerange="-1.864 1.864" />
++    <position name="r_sharpa_middle_pip_actuator" joint="r_sharpa_middle_pip" kp="0.319" kv="0.0273363611" ctrlrange="-0.1745329 2.0943951" forcerange="-0.638 0.638" />
++    <position name="r_sharpa_middle_dip_actuator" joint="r_sharpa_middle_dip" kp="0.18" kv="0.0205343809" ctrlrange="-0.5235988 1.5707963" forcerange="-0.189369 0.189369" />
++    <position name="r_sharpa_ring_mcp_fe_actuator" joint="r_sharpa_ring_mcp_fe" kp="0.932" kv="0.0467254312" ctrlrange="-0.5235988 1.57079633" forcerange="-1.864 1.864" />
++    <position name="r_sharpa_ring_mcp_aa_actuator" joint="r_sharpa_ring_mcp_aa" kp="0.932" kv="0.0467254312" ctrlrange="-0.426993 0.493415" forcerange="-1.864 1.864" />
++    <position name="r_sharpa_ring_pip_actuator" joint="r_sharpa_ring_pip" kp="0.319" kv="0.0273363611" ctrlrange="-0.1745329 2.0943951" forcerange="-0.638 0.638" />
++    <position name="r_sharpa_ring_dip_actuator" joint="r_sharpa_ring_dip" kp="0.18" kv="0.0205343809" ctrlrange="-0.5235988 1.5707963" forcerange="-0.189369 0.189369" />
++    <position name="r_sharpa_pinky_mcp_fe_actuator" joint="r_sharpa_pinky_mcp_fe" kp="0.932" kv="0.0467254312" ctrlrange="-0.822672 1.598169" forcerange="-1.864 1.864" />
++    <position name="r_sharpa_pinky_mcp_aa_actuator" joint="r_sharpa_pinky_mcp_aa" kp="0.932" kv="0.0467254312" ctrlrange="-0.400449 0.591705" forcerange="-1.864 1.864" />
++    <position name="r_sharpa_pinky_pip_actuator" joint="r_sharpa_pinky_pip" kp="0.319" kv="0.0273363611" ctrlrange="-0.1745329 2.0943951" forcerange="-0.638 0.638" />
++    <position name="r_sharpa_pinky_dip_actuator" joint="r_sharpa_pinky_dip" kp="0.18" kv="0.0205343809" ctrlrange="-0.5235988 1.5707963" forcerange="-0.189369 0.189369" />
++  </actuator>
++  <sensor>
++    <jointpos name="panda/joint1_pos_right" joint="joint1_right" />
++    <jointpos name="panda/joint2_pos_right" joint="joint2_right" />
++    <jointpos name="panda/joint3_pos_right" joint="joint3_right" />
++    <jointpos name="panda/joint4_pos_right" joint="joint4_right" />
++    <jointpos name="panda/joint5_pos_right" joint="joint5_right" />
++    <jointpos name="panda/joint6_pos_right" joint="joint6_right" />
++    <jointpos name="panda/joint7_pos_right" joint="joint7_right" />
++    <jointvel name="panda/joint1_vel_right" joint="joint1_right" />
++    <jointvel name="panda/joint2_vel_right" joint="joint2_right" />
++    <jointvel name="panda/joint3_vel_right" joint="joint3_right" />
++    <jointvel name="panda/joint4_vel_right" joint="joint4_right" />
++    <jointvel name="panda/joint5_vel_right" joint="joint5_right" />
++    <jointvel name="panda/joint6_vel_right" joint="joint6_right" />
++    <jointvel name="panda/joint7_vel_right" joint="joint7_right" />
++    <torque name="panda/joint1_torque_right" site="joint1_right" />
++    <torque name="panda/joint2_torque_right" site="joint2_right" />
++    <torque name="panda/joint3_torque_right" site="joint3_right" />
++    <torque name="panda/joint4_torque_right" site="joint4_right" />
++    <torque name="panda/joint5_torque_right" site="joint5_right" />
++    <torque name="panda/joint6_torque_right" site="joint6_right" />
++    <torque name="panda/joint7_torque_right" site="joint7_right" />
++    <force name="panda/wrist_force_right" site="attachment_site_right" />
++    <framepos name="franka/flange_pos_right" objtype="site" objname="attachment_site_right" />
++    <framequat name="franka/flange_quat_right" objtype="site" objname="attachment_site_right" />
++    <framelinvel name="franka/flange_vel_right" objtype="site" objname="attachment_site_right" />
++    <force name="panda/wrist_force" site="attachment_site" />
++    <framepos name="franka/flange_pos" objtype="site" objname="attachment_site" />
++    <framequat name="franka/flange_quat" objtype="site" objname="attachment_site" />
++    <framelinvel name="franka/flange_vel" objtype="site" objname="attachment_site" />
++    <jointpos name="sharpa_right/r_sharpa_thumb_cmc_fe_pos" joint="r_sharpa_thumb_cmc_fe" />
++    <jointpos name="sharpa_right/r_sharpa_thumb_cmc_aa_pos" joint="r_sharpa_thumb_cmc_aa" />
++    <jointpos name="sharpa_right/r_sharpa_thumb_mcp_fe_pos" joint="r_sharpa_thumb_mcp_fe" />
++    <jointpos name="sharpa_right/r_sharpa_thumb_ip_pos" joint="r_sharpa_thumb_ip" />
++    <jointpos name="sharpa_right/r_sharpa_index_mcp_fe_pos" joint="r_sharpa_index_mcp_fe" />
++    <jointpos name="sharpa_right/r_sharpa_index_mcp_aa_pos" joint="r_sharpa_index_mcp_aa" />
++    <jointpos name="sharpa_right/r_sharpa_index_pip_pos" joint="r_sharpa_index_pip" />
++    <jointpos name="sharpa_right/r_sharpa_index_dip_pos" joint="r_sharpa_index_dip" />
++    <jointpos name="sharpa_right/r_sharpa_middle_mcp_fe_pos" joint="r_sharpa_middle_mcp_fe" />
++    <jointpos name="sharpa_right/r_sharpa_middle_mcp_aa_pos" joint="r_sharpa_middle_mcp_aa" />
++    <jointpos name="sharpa_right/r_sharpa_middle_pip_pos" joint="r_sharpa_middle_pip" />
++    <jointpos name="sharpa_right/r_sharpa_middle_dip_pos" joint="r_sharpa_middle_dip" />
++    <jointpos name="sharpa_right/r_sharpa_ring_mcp_fe_pos" joint="r_sharpa_ring_mcp_fe" />
++    <jointpos name="sharpa_right/r_sharpa_ring_mcp_aa_pos" joint="r_sharpa_ring_mcp_aa" />
++    <jointpos name="sharpa_right/r_sharpa_ring_pip_pos" joint="r_sharpa_ring_pip" />
++    <jointpos name="sharpa_right/r_sharpa_ring_dip_pos" joint="r_sharpa_ring_dip" />
++    <jointpos name="sharpa_right/r_sharpa_pinky_mcp_fe_pos" joint="r_sharpa_pinky_mcp_fe" />
++    <jointpos name="sharpa_right/r_sharpa_pinky_mcp_aa_pos" joint="r_sharpa_pinky_mcp_aa" />
++    <jointpos name="sharpa_right/r_sharpa_pinky_pip_pos" joint="r_sharpa_pinky_pip" />
++    <jointpos name="sharpa_right/r_sharpa_pinky_dip_pos" joint="r_sharpa_pinky_dip" />
++  </sensor>
++</mujoco>
+diff --git a/handson/handson/sim/isaaclab/b320_bimanual_env.py b/handson/handson/sim/isaaclab/b320_bimanual_env.py
+index f7641d1..e41f4ed 100644
+--- a/handson/handson/sim/isaaclab/b320_bimanual_env.py
++++ b/handson/handson/sim/isaaclab/b320_bimanual_env.py
+@@ -717,8 +717,9 @@ class HandsOnB320BimanualIsaacLabEnv(HandsOnABCIsaacLabEnv):
+             )
+         requested_hand = str(kwargs.get("hand_type", "wuji1")).strip().lower()
+         requested_arm = str(kwargs.get("arm_type", "rokae")).strip().lower()
+-        if requested_hand not in {"wuji1", "wuji", "wuji_hand1", "wuji-hand1"}:
+-            raise ValueError("B320 benchmark tasks require hand_type='wuji1'")
++        # crosshand: ported 20-DOF hands share the Wuji1 command layout
++        if requested_hand not in {"wuji1", "wuji", "wuji_hand1", "wuji-hand1", "wuji2", "sharpa"}:
++            raise ValueError("B320 benchmark tasks require hand_type in wuji1/wuji2/sharpa")
+         if requested_arm != "rokae":
+             raise ValueError("B320 benchmark tasks require arm_type='rokae'")
+ 
+@@ -985,7 +986,7 @@ class HandsOnB320BimanualIsaacLabEnv(HandsOnABCIsaacLabEnv):
+         kwargs.setdefault("physics_dt", 1.0 / B320_PHYSICS_HZ)
+         kwargs.setdefault("hz", B320_CONTROL_HZ)
+         kwargs.setdefault("time_limit", float(self._b320_contract.time_limit_seconds))
+-        kwargs["hand_type"] = "wuji1"
++        kwargs["hand_type"] = "wuji1" if requested_hand in {"wuji1", "wuji", "wuji_hand1", "wuji-hand1"} else requested_hand
+         kwargs["arm_type"] = "rokae"
+         # FU001 and KA020 selected-asset contracts require a live calibrated
+         # three-camera preview. Opt in before the ABC constructor creates
+diff --git a/handson/handson/sim/isaaclab/bimanual_assembly_env.py b/handson/handson/sim/isaaclab/bimanual_assembly_env.py
+index 783c823..311976d 100644
+--- a/handson/handson/sim/isaaclab/bimanual_assembly_env.py
++++ b/handson/handson/sim/isaaclab/bimanual_assembly_env.py
+@@ -485,7 +485,7 @@ class BimanualAssemblyIsaacLabEnv(BimanualRuntimeSupport, gym.Env):
+         )
+         if (
+             self.arm_type != "rokae"
+-            or self.hand_type not in WUJI_HAND_TYPES
++            or self.hand_type not in (WUJI_HAND_TYPES | {"sharpa"})  # crosshand
+             or (
+                 self._physics_backend == "newton"
+                 and self.hand_type != "wuji1"
+diff --git a/handson/handson/sim/isaaclab/bimanual_assembly_scene.py b/handson/handson/sim/isaaclab/bimanual_assembly_scene.py
+index 2d594ac..b3b0729 100644
+--- a/handson/handson/sim/isaaclab/bimanual_assembly_scene.py
++++ b/handson/handson/sim/isaaclab/bimanual_assembly_scene.py
+@@ -63,6 +63,11 @@ ROBOT_MJCF_BY_HAND = {
+         "right": _XML_DIR / "rokae_wuji2_right.xml",
+         "left": _XML_DIR / "rokae_wuji2_left.xml",
+     },
++    # crosshand: Sharpa Wave W02 with the Newton recording kinematics.
++    "sharpa": {
++        "right": _XML_DIR / "rokae_sharpa_right.xml",
++        "left": _XML_DIR / "rokae_sharpa_left.xml",
++    },
+ }
+ RIGHT_ROBOT_MJCF = ROBOT_MJCF_BY_HAND["wuji1"]["right"]
+ LEFT_ROBOT_MJCF = ROBOT_MJCF_BY_HAND["wuji1"]["left"]
+@@ -744,15 +749,15 @@ def _prepare_robot_mjcf(
+     ``ArticulationCfg.init_state`` so Isaac's fixed root joint is not disjoint.
+     """
+     normalized_hand_type = str(hand_type or "wuji1").strip().lower()
+-    if normalized_hand_type not in {"wuji1", "wuji2"}:
++    if normalized_hand_type not in {"wuji1", "wuji2", "sharpa"}:
+         raise ValueError(
+-            "Isaac ROKAE robot assets support only wuji1 or wuji2; "
++            "Isaac ROKAE robot assets support only wuji1, wuji2 or sharpa; "
+             f"got {hand_type!r}."
+         )
+     if normalized_hand_type == "wuji1":
+         source = RIGHT_ROBOT_MJCF if side == "right" else LEFT_ROBOT_MJCF
+     else:
+-        source = _XML_DIR / f"rokae_wuji2_{side}.xml"
++        source = ROBOT_MJCF_BY_HAND[normalized_hand_type][side]
+     # Wuji1 replaces expensive detailed collision meshes with its calibrated
+     # primitive derivative.  The official Hand 2 asset already carries a
+     # complete collision geom on every canonical finger link, so retain it.
+@@ -1017,7 +1022,7 @@ def _robot_cfg(
+     normalized_hand_type = normalize_hand_type(hand_type)
+     if normalized_hand_type not in ROBOT_MJCF_BY_HAND:
+         raise ValueError(
+-            "Isaac ROKAE robot assets support only wuji1 or wuji2; "
++            "Isaac ROKAE robot assets support only wuji1, wuji2 or sharpa; "
+             f"got {hand_type!r}."
+         )
+ 
+diff --git a/handson/handson/sim/isaaclab/core_pitcher_base.py b/handson/handson/sim/isaaclab/core_pitcher_base.py
+index 6082172..641a303 100644
+--- a/handson/handson/sim/isaaclab/core_pitcher_base.py
++++ b/handson/handson/sim/isaaclab/core_pitcher_base.py
+@@ -287,7 +287,7 @@ class BimanualAssemblyIsaacLabEnv(BimanualRuntimeSupport, gym.Env):
+         self.randomize = bool(randomize)
+         self.hand_type = normalize_hand_type(hand_type)
+         self.arm_type = normalize_arm_type(arm_type)
+-        if self.hand_type != "wuji1" or self.arm_type != "rokae":
++        if self.hand_type not in {"wuji1", "wuji2", "sharpa"} or self.arm_type != "rokae":  # crosshand
+             raise ValueError("Isaac Lab bimanual assembly currently supports arm_type=rokae and hand_type=wuji1.")
+ 
+         self._hand_action_dim = hand_action_dim(self.hand_type)
+@@ -1244,9 +1244,13 @@ class BimanualAssemblyIsaacLabEnv(BimanualRuntimeSupport, gym.Env):
+             )
+ 
+             joint_names = list(robot.joint_names)
+-            for joint_name in _HAND_JOINT_NAMES:
+-                if not joint_name.startswith(f"{side}_"):
+-                    continue
++            # crosshand: look up the selected hand's native joint names (Wuji1 list kept for wuji1)
++            if self.hand_type == "wuji1":
++                side_hand_names = [n for n in _HAND_JOINT_NAMES if n.startswith(f"{side}_")]
++            else:
++                from ..envs.hand_specs import native_hand_joint_names
++                side_hand_names = list(native_hand_joint_names(self.hand_type, side))
++            for joint_name in side_hand_names:
+                 if joint_name in joint_names:
+                     self._hand_joint_ids[side].append(joint_names.index(joint_name))
+             print(
+diff --git a/handson/handson/sim/isaaclab/core_pitcher_env.py b/handson/handson/sim/isaaclab/core_pitcher_env.py
+index 0d7375c..8260218 100644
+--- a/handson/handson/sim/isaaclab/core_pitcher_env.py
++++ b/handson/handson/sim/isaaclab/core_pitcher_env.py
+@@ -3132,7 +3132,7 @@ class HandsOnABCIsaacLabEnv(CollectionRuntimeSupport, BimanualAssemblyIsaacLabEn
+         robot_root_paths = []
+         b02_soft_hand_robot_configs = 0
+         for side in ("right", "left"):
+-            robot_cfg = _robot_cfg(side)
++            robot_cfg = _robot_cfg(side, hand_type=self.hand_type)  # crosshand
+             robot_cfg.prim_path = f"/World/HandsOnRobots/{side.capitalize()}Robot"
+             if self._apply_b02_mujoco_soft_hand_actuators(robot_cfg, side):
+                 b02_soft_hand_robot_configs += 1
+diff --git a/handson/handson/sim/isaaclab/default_appearance.py b/handson/handson/sim/isaaclab/default_appearance.py
+index 026fa54..c7f6f68 100644
+--- a/handson/handson/sim/isaaclab/default_appearance.py
++++ b/handson/handson/sim/isaaclab/default_appearance.py
+@@ -120,8 +120,9 @@ def install_environment(environment) -> dict:
+     if getattr(environment, "default_appearance_report", None) is not None:
+         verify_environment(environment)
+         return environment.default_appearance_report
+-    if getattr(environment, "hand_type", "wuji1") != "wuji1":
+-        raise ValueError("The packaged default rendering assets require Wuji1 hands")
++    # crosshand: the packaged Blender robot visuals are Wuji1-specific. For other hands keep the
++    # native MJCF robot visuals (no reference swap) and still apply room/station/surface appearance.
++    crosshand_native_robot = getattr(environment, "hand_type", "wuji1") != "wuji1"
+     root = validate_assets()
+     stage = environment._stage
+     before = physics_signature(stage), physics_material_signature(stage)
+@@ -130,7 +131,11 @@ def install_environment(environment) -> dict:
+     restored_visuals = 0
+     if getattr(environment, "_deferred_robot_body_visibility", None):
+         restored_visuals = environment._set_deferred_robot_body_hidden(False)
+-    robot = apply_robot(stage, environment._reference_robot_visual_roots)
++    if crosshand_native_robot:
++        robot = {"links": 0, "link_names": [], "attached": [],
++                 "crosshand_native_visuals": str(environment.hand_type)}
++    else:
++        robot = apply_robot(stage, environment._reference_robot_visual_roots)
+     environment.blender_visual_bundle_report = robot
+     if all(f"link7_{side}" in robot["link_names"] for side in ("left", "right")):
+         cables = apply_configured_wrist_cables(environment, root / "cables.json")
+diff --git a/handson/handson/tasks/config.py b/handson/handson/tasks/config.py
+index 8fdcc80..3cdc830 100644
+--- a/handson/handson/tasks/config.py
++++ b/handson/handson/tasks/config.py
+@@ -97,8 +97,9 @@ class TaskConfigBase(ABC):
+             if key not in {"randomize", "render_mode", "policy_mode", "image_obs", "headless"}:
+                 kwargs.setdefault(key, value)
+         from .eef52_wrapper import EEF52PolicyWrapper
+-        if kwargs.get("hand_type", "wuji1") != "wuji1":
+-            raise ValueError("The EEF52 policy interface requires wuji1")
++        # crosshand: EEF52 (palm pose + 20 native hand joints) also accepted for the ported 20-DOF hands
++        if kwargs.get("hand_type", "wuji1") not in {"wuji1", "wuji2", "sharpa"}:
++            raise ValueError("The EEF52 policy interface requires a 20-DOF crosshand hand (wuji1, wuji2, sharpa)")
+         if abs(kwargs.get("control_dt", 1 / CONTROL_HZ) - 1 / CONTROL_HZ) > 1e-12:
+             raise ValueError("The EEF52 policy interface requires 30 Hz control")
+         kwargs.setdefault("hand_type", "wuji1")

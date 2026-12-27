@@ -1,0 +1,95 @@
+{
+ "hand": "sharpa",
+ "task": "t37_scrub_bottle",
+ "note": "finger tip points of this hand in the frame of link4, read by the judge of the task in place of the author hand's (t37_predicate.install); the numbers used during collection",
+ "source": "scripted_collect/t37/t37_retarget_sharpa.json",
+ "source_sha256": "2ce38e47ef95695222be40fdf7205a22a6b7e685fe526f0ff22d0812e6ef3155",
+ "right": {
+  "predicate_tip_offsets": {
+   "right_finger1_tip": [
+    "right_finger1_link4",
+    [
+     0.026004277588724766,
+     -0.003234270610763437,
+     1.0939644115777614e-06
+    ]
+   ],
+   "right_finger2_tip": [
+    "right_finger2_link4",
+    [
+     0.023843982113029544,
+     -0.003075877984688291,
+     -3.2292842920075364e-06
+    ]
+   ],
+   "right_finger3_tip": [
+    "right_finger3_link4",
+    [
+     0.02383844968724653,
+     -0.0030767148969228254,
+     -0.0008828683647754929
+    ]
+   ],
+   "right_finger4_tip": [
+    "right_finger4_link4",
+    [
+     0.023843981673923414,
+     -0.003075878643516071,
+     3.135316996116039e-06
+    ]
+   ],
+   "right_finger5_tip": [
+    "right_finger5_link4",
+    [
+     0.023843984853342926,
+     -0.003075777211446212,
+     -4.571548619452341e-06
+    ]
+   ]
+  }
+ },
+ "left": {
+  "predicate_tip_offsets": {
+   "left_finger1_tip": [
+    "left_finger1_link4",
+    [
+     0.0260042772789623,
+     -0.003234276732055184,
+     -1.0950104489036741e-06
+    ]
+   ],
+   "left_finger2_tip": [
+    "left_finger2_link4",
+    [
+     0.02384398205425475,
+     -0.0030758796984713286,
+     3.229133152540299e-06
+    ]
+   ],
+   "left_finger3_tip": [
+    "left_finger3_link4",
+    [
+     0.02383844949249055,
+     -0.0030767184690756984,
+     0.0008828756973632154
+    ]
+   ],
+   "left_finger4_tip": [
+    "left_finger4_link4",
+    [
+     0.02384398171695254,
+     -0.003075877395659019,
+     -3.128731303145089e-06
+    ]
+   ],
+   "left_finger5_tip": [
+    "left_finger5_link4",
+    [
+     0.02384398482551541,
+     -0.003075778026765111,
+     4.568892937515967e-06
+    ]
+   ]
+  }
+ }
+}

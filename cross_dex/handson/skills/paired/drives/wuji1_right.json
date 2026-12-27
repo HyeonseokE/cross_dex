@@ -1,0 +1,164 @@
+{
+"joint1_right": {
+"kp": 380.0,
+"kv": 52.0,
+"armature": 0.009999999776482582,
+"effort": 140.0
+},
+"joint2_right": {
+"kp": 380.0,
+"kv": 52.0,
+"armature": 0.009999999776482582,
+"effort": 140.0
+},
+"joint3_right": {
+"kp": 300.0,
+"kv": 44.0,
+"armature": 0.009999999776482582,
+"effort": 90.0
+},
+"joint4_right": {
+"kp": 300.0,
+"kv": 44.0,
+"armature": 0.009999999776482582,
+"effort": 90.0
+},
+"joint5_right": {
+"kp": 105.0,
+"kv": 18.0,
+"armature": 0.009999999776482582,
+"effort": 35.0
+},
+"joint6_right": {
+"kp": 105.0,
+"kv": 18.0,
+"armature": 0.009999999776482582,
+"effort": 35.0
+},
+"joint7_right": {
+"kp": 105.0,
+"kv": 18.0,
+"armature": 0.009999999776482582,
+"effort": 35.0
+},
+"right_finger1_joint1": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.0005000000237487257,
+"effort": 6.0
+},
+"right_finger2_joint1": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.0005000000237487257,
+"effort": 6.0
+},
+"right_finger3_joint1": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.0005000000237487257,
+"effort": 6.0
+},
+"right_finger4_joint1": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.0005000000237487257,
+"effort": 6.0
+},
+"right_finger5_joint1": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.0005000000237487257,
+"effort": 6.0
+},
+"right_finger1_joint2": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.0005000000237487257,
+"effort": 6.0
+},
+"right_finger2_joint2": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger3_joint2": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger4_joint2": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger5_joint2": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger1_joint3": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger2_joint3": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger3_joint3": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger4_joint3": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger5_joint3": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger1_joint4": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger2_joint4": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger3_joint4": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger4_joint4": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+},
+"right_finger5_joint4": {
+"kp": 8.0,
+"kv": 0.11999999731779099,
+"armature": 0.00019999999494757503,
+"effort": 6.0
+}
+}

@@ -1,0 +1,217 @@
+{
+ "common": {
+  "version": "v25",
+  "press_extra": [
+   0,
+   0,
+   0,
+   0,
+   0.3,
+   0,
+   0.3,
+   0.3,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "max_rot_step_deg": 3.0,
+  "G_offset": [
+   0.0,
+   0.025,
+   0.0
+  ],
+  "index_guard": true,
+  "index_guard_trig": 0.12,
+  "index_release": 0.4,
+  "index_open0": 0.0,
+  "aim_target_dz": 0.02,
+  "aim_noz_dist_m": 0.17,
+  "aim_track_gate": [
+   0.025,
+   15.0
+  ],
+  "timeouts": {
+   "approach": 70,
+   "descend": 40,
+   "aim": 130,
+   "wait": 30,
+   "press": 60
+  },
+  "aim_yaw": "clip",
+  "aim_yaw_range": [
+   15.0,
+   60.0
+  ],
+  "close_index_late": true,
+  "guard_fingers": [
+   1,
+   2,
+   3
+  ],
+  "guard_extra_close_only": true,
+  "descend_contact_max_err_m": 0.012,
+  "press_only_aimed": true,
+  "reaim_max": 1,
+  "guard_extra_late_trig": 0.2,
+  "gate_patience": 6,
+  "press_min_hit": 0.5,
+  "release_unaimed": true,
+  "sweep": true,
+  "sweep_pre_up_m": 0.1,
+  "sweep_lead_deg": 25.0,
+  "sweep_steps": 260,
+  "close_follow": false,
+  "aim_clear_m": 0.22,
+  "sweep_home": true,
+  "sweep_target_deg": 30.0,
+  "sweep_accept_deg": 20.0,
+  "sweep_above_deg": 62.0,
+  "sweep_target_hi_deg": 50.0,
+  "sweep_near_mode": "cw",
+  "sweep_max": 3,
+  "sweep_near_p": [
+   -0.06,
+   0.1,
+   0.06
+  ],
+  "sweep_nostall_k": 30,
+  "sweep_down_block": true,
+  "sweep_off_back_m": 0.04,
+  "sweep_up_m": 0.12,
+  "aim_still_exit": true,
+  "aim_still_m": 0.003,
+  "heading_bins": [
+   [
+    62,
+    180,
+    {
+     "sweep": false,
+     "grasp_family_deg": 180.0,
+     "grasp_exclude_self": true,
+     "grasp_exclude": [
+      "e009350",
+      "e009351",
+      "e009352",
+      "e009353",
+      "e009354",
+      "e009355",
+      "e009356",
+      "e009357",
+      "e009358",
+      "e009359"
+     ],
+     "author_path_file": "/workspace/experiments/p1/RSS2027/handson/scripted_collect/t50/author/author_tcp_all.json",
+     "aim_author_path": true,
+     "aim_path_mode": "bottle",
+     "aim_path_skip": 8,
+     "G_offset_add": [
+      0.0,
+      0.025,
+      0.0
+     ],
+     "G_rot_offset": null
+    }
+   ]
+  ],
+  "press_boost": 0.02,
+  "press_boost_max": 0.6
+ },
+ "wuji2": {
+  "thumb_descend": [
+   0.36,
+   -0.94,
+   0.92,
+   0.0
+  ],
+  "press_extra": [
+   0,
+   0,
+   0,
+   0,
+   0.45,
+   0,
+   0.45,
+   0.45,
+   0.6,
+   0,
+   0.5,
+   0.5,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "sharpa": {
+  "thumb_descend": [
+   0.89,
+   -0.62,
+   0.89,
+   0.0
+  ],
+  "G_offset": [
+   0.0,
+   0.012,
+   0.0
+  ],
+  "press_extra": [
+   0,
+   0,
+   0,
+   0,
+   0.45,
+   0,
+   0.5,
+   0.5,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "guard_middle": true,
+  "index_open0": 0.0,
+  "squeeze": [
+   0.25,
+   0,
+   0.25,
+   0.2,
+   0.15,
+   0,
+   0.15,
+   0.1,
+   0.3,
+   0,
+   0.3,
+   0.2,
+   0.3,
+   0,
+   0.3,
+   0.2,
+   0.3,
+   0,
+   0.3,
+   0.2
+  ]
+ }
+}

@@ -1,0 +1,663 @@
+{
+ "rule": "range = official range; a side is widened to recorded extreme -/+ 0.02 rad only where the recording exceeds the official limit by more than 1e-5 rad; applied to joint range and actuator ctrlrange",
+ "recorded_fields": [
+  "newton_robot_joint_position",
+  "newton_robot_joint_target"
+ ],
+ "episodes_per_task": {
+  "task-07-part-000.tar": 10,
+  "task-08-part-000.tar": 10,
+  "task-11-part-000.tar": 10,
+  "task-36-part-000.tar": 10,
+  "task-37-part-000.tar": 10,
+  "task-40-part-000.tar": 10,
+  "task-43-part-000.tar": 10,
+  "task-45-part-000.tar": 10,
+  "task-47-part-000.tar": 10,
+  "task-50-part-000.tar": 10
+ },
+ "episodes_total": 100,
+ "note": "first 10 episodes (tar order) of task-XX-part-000.tar per task; task 50 read on a second server holding the same dataset",
+ "joints": {
+  "l_sharpa_index_dip": {
+   "official": [
+    -0.5235988,
+    1.5707963
+   ],
+   "recorded": [
+    -0.355802,
+    1.282576
+   ],
+   "recorded_min_source": "task-40-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-36-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.5707963
+   ]
+  },
+  "l_sharpa_index_mcp_aa": {
+   "official": [
+    -0.34906585,
+    0.34906585
+   ],
+   "recorded": [
+    -0.370534,
+    0.371474
+   ],
+   "recorded_min_source": "task-40-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.390534,
+    0.391474
+   ]
+  },
+  "l_sharpa_index_mcp_fe": {
+   "official": [
+    -0.5235988,
+    1.57079633
+   ],
+   "recorded": [
+    -0.891024,
+    1.553421
+   ],
+   "recorded_min_source": "task-40-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-08-part-000.tar:newton_robot_joint_target",
+   "range": [
+    -0.911024,
+    1.57079633
+   ]
+  },
+  "l_sharpa_index_pip": {
+   "official": [
+    -0.1745329,
+    2.0943951
+   ],
+   "recorded": [
+    -0.097639,
+    1.927282
+   ],
+   "recorded_min_source": "task-40-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-43-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.1745329,
+    2.0943951
+   ]
+  },
+  "l_sharpa_middle_dip": {
+   "official": [
+    -0.5235988,
+    1.5707963
+   ],
+   "recorded": [
+    -0.232307,
+    1.335853
+   ],
+   "recorded_min_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-36-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.5707963
+   ]
+  },
+  "l_sharpa_middle_mcp_aa": {
+   "official": [
+    -0.34906585,
+    0.34906585
+   ],
+   "recorded": [
+    -0.359976,
+    0.393451
+   ],
+   "recorded_min_source": "task-43-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.379976,
+    0.413451
+   ]
+  },
+  "l_sharpa_middle_mcp_fe": {
+   "official": [
+    -0.5235988,
+    1.57079633
+   ],
+   "recorded": [
+    -0.163548,
+    1.615251
+   ],
+   "recorded_min_source": "task-43-part-000.tar:newton_robot_joint_target",
+   "recorded_max_source": "task-40-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.635251
+   ]
+  },
+  "l_sharpa_middle_pip": {
+   "official": [
+    -0.1745329,
+    2.0943951
+   ],
+   "recorded": [
+    -0.09104,
+    1.922935
+   ],
+   "recorded_min_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-43-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.1745329,
+    2.0943951
+   ]
+  },
+  "l_sharpa_pinky_dip": {
+   "official": [
+    -0.5235988,
+    1.5707963
+   ],
+   "recorded": [
+    -0.347079,
+    1.177645
+   ],
+   "recorded_min_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-36-part-000.tar:newton_robot_joint_target",
+   "range": [
+    -0.5235988,
+    1.5707963
+   ]
+  },
+  "l_sharpa_pinky_mcp_aa": {
+   "official": [
+    -0.34906585,
+    0.34906585
+   ],
+   "recorded": [
+    -0.349066,
+    0.314376
+   ],
+   "recorded_min_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-07-part-000.tar:newton_robot_joint_target",
+   "range": [
+    -0.34906585,
+    0.34906585
+   ]
+  },
+  "l_sharpa_pinky_mcp_fe": {
+   "official": [
+    -0.5235988,
+    1.57079633
+   ],
+   "recorded": [
+    -0.54511,
+    1.241671
+   ],
+   "recorded_min_source": "task-40-part-000.tar:newton_robot_joint_target",
+   "recorded_max_source": "task-43-part-000.tar:newton_robot_joint_target",
+   "range": [
+    -0.56511,
+    1.57079633
+   ]
+  },
+  "l_sharpa_pinky_pip": {
+   "official": [
+    -0.1745329,
+    2.0943951
+   ],
+   "recorded": [
+    -0.000357,
+    1.927059
+   ],
+   "recorded_min_source": "task-07-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-43-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.1745329,
+    2.0943951
+   ]
+  },
+  "l_sharpa_ring_dip": {
+   "official": [
+    -0.5235988,
+    1.5707963
+   ],
+   "recorded": [
+    -0.034404,
+    1.396305
+   ],
+   "recorded_min_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-36-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.5707963
+   ]
+  },
+  "l_sharpa_ring_mcp_aa": {
+   "official": [
+    -0.34906585,
+    0.34906585
+   ],
+   "recorded": [
+    -0.370118,
+    0.349753
+   ],
+   "recorded_min_source": "task-43-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-36-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.390118,
+    0.369753
+   ]
+  },
+  "l_sharpa_ring_mcp_fe": {
+   "official": [
+    -0.5235988,
+    1.57079633
+   ],
+   "recorded": [
+    -0.218559,
+    1.587299
+   ],
+   "recorded_min_source": "task-40-part-000.tar:newton_robot_joint_target",
+   "recorded_max_source": "task-43-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.607299
+   ]
+  },
+  "l_sharpa_ring_pip": {
+   "official": [
+    -0.1745329,
+    2.0943951
+   ],
+   "recorded": [
+    -0.089732,
+    1.946257
+   ],
+   "recorded_min_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-43-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.1745329,
+    2.0943951
+   ]
+  },
+  "l_sharpa_thumb_cmc_aa": {
+   "official": [
+    -0.43633231,
+    0.43633231
+   ],
+   "recorded": [
+    -0.505364,
+    0.19752
+   ],
+   "recorded_min_source": "task-43-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-07-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.525364,
+    0.43633231
+   ]
+  },
+  "l_sharpa_thumb_cmc_fe": {
+   "official": [
+    -0.17453293,
+    1.91986218
+   ],
+   "recorded": [
+    -0.184611,
+    1.70967
+   ],
+   "recorded_min_source": "task-07-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-08-part-000.tar:newton_robot_joint_target",
+   "range": [
+    -0.204611,
+    1.91986218
+   ]
+  },
+  "l_sharpa_thumb_ip": {
+   "official": [
+    -0.5235988,
+    1.74532925
+   ],
+   "recorded": [
+    -0.377708,
+    0.900364
+   ],
+   "recorded_min_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-07-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.74532925
+   ]
+  },
+  "l_sharpa_thumb_mcp_fe": {
+   "official": [
+    -0.5235988,
+    1.3962634
+   ],
+   "recorded": [
+    -0.023184,
+    1.401212
+   ],
+   "recorded_min_source": "task-07-part-000.tar:newton_robot_joint_target",
+   "recorded_max_source": "task-40-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.421212
+   ]
+  },
+  "r_sharpa_index_dip": {
+   "official": [
+    -0.5235988,
+    1.5707963
+   ],
+   "recorded": [
+    -0.37287,
+    1.405648
+   ],
+   "recorded_min_source": "task-50-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-11-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.5707963
+   ]
+  },
+  "r_sharpa_index_mcp_aa": {
+   "official": [
+    -0.34906585,
+    0.34906585
+   ],
+   "recorded": [
+    -0.677984,
+    0.404034
+   ],
+   "recorded_min_source": "task-50-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-37-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.697984,
+    0.424034
+   ]
+  },
+  "r_sharpa_index_mcp_fe": {
+   "official": [
+    -0.5235988,
+    1.57079633
+   ],
+   "recorded": [
+    -0.500013,
+    1.549667
+   ],
+   "recorded_min_source": "task-43-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-07-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.57079633
+   ]
+  },
+  "r_sharpa_index_pip": {
+   "official": [
+    -0.1745329,
+    2.0943951
+   ],
+   "recorded": [
+    -0.094082,
+    1.926872
+   ],
+   "recorded_min_source": "task-11-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-45-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.1745329,
+    2.0943951
+   ]
+  },
+  "r_sharpa_middle_dip": {
+   "official": [
+    -0.5235988,
+    1.5707963
+   ],
+   "recorded": [
+    -0.350944,
+    1.413848
+   ],
+   "recorded_min_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-11-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.5707963
+   ]
+  },
+  "r_sharpa_middle_mcp_aa": {
+   "official": [
+    -0.34906585,
+    0.34906585
+   ],
+   "recorded": [
+    -0.40424,
+    0.459204
+   ],
+   "recorded_min_source": "task-43-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-11-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.42424,
+    0.479204
+   ]
+  },
+  "r_sharpa_middle_mcp_fe": {
+   "official": [
+    -0.5235988,
+    1.57079633
+   ],
+   "recorded": [
+    -0.376478,
+    1.493786
+   ],
+   "recorded_min_source": "task-11-part-000.tar:newton_robot_joint_target",
+   "recorded_max_source": "task-08-part-000.tar:newton_robot_joint_target",
+   "range": [
+    -0.5235988,
+    1.57079633
+   ]
+  },
+  "r_sharpa_middle_pip": {
+   "official": [
+    -0.1745329,
+    2.0943951
+   ],
+   "recorded": [
+    -0.095564,
+    1.928683
+   ],
+   "recorded_min_source": "task-50-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.1745329,
+    2.0943951
+   ]
+  },
+  "r_sharpa_pinky_dip": {
+   "official": [
+    -0.5235988,
+    1.5707963
+   ],
+   "recorded": [
+    -0.353739,
+    1.420132
+   ],
+   "recorded_min_source": "task-40-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-40-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.5707963
+   ]
+  },
+  "r_sharpa_pinky_mcp_aa": {
+   "official": [
+    -0.34906585,
+    0.34906585
+   ],
+   "recorded": [
+    -0.380449,
+    0.571705
+   ],
+   "recorded_min_source": "task-11-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-37-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.400449,
+    0.591705
+   ]
+  },
+  "r_sharpa_pinky_mcp_fe": {
+   "official": [
+    -0.5235988,
+    1.57079633
+   ],
+   "recorded": [
+    -0.802672,
+    1.578169
+   ],
+   "recorded_min_source": "task-08-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-43-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.822672,
+    1.598169
+   ]
+  },
+  "r_sharpa_pinky_pip": {
+   "official": [
+    -0.1745329,
+    2.0943951
+   ],
+   "recorded": [
+    -0.089689,
+    1.936751
+   ],
+   "recorded_min_source": "task-37-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-40-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.1745329,
+    2.0943951
+   ]
+  },
+  "r_sharpa_ring_dip": {
+   "official": [
+    -0.5235988,
+    1.5707963
+   ],
+   "recorded": [
+    -0.359431,
+    1.407424
+   ],
+   "recorded_min_source": "task-37-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-40-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.5707963
+   ]
+  },
+  "r_sharpa_ring_mcp_aa": {
+   "official": [
+    -0.34906585,
+    0.34906585
+   ],
+   "recorded": [
+    -0.406993,
+    0.473415
+   ],
+   "recorded_min_source": "task-47-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-37-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.426993,
+    0.493415
+   ]
+  },
+  "r_sharpa_ring_mcp_fe": {
+   "official": [
+    -0.5235988,
+    1.57079633
+   ],
+   "recorded": [
+    -0.337599,
+    1.564293
+   ],
+   "recorded_min_source": "task-50-part-000.tar:newton_robot_joint_target",
+   "recorded_max_source": "task-43-part-000.tar:newton_robot_joint_target",
+   "range": [
+    -0.5235988,
+    1.57079633
+   ]
+  },
+  "r_sharpa_ring_pip": {
+   "official": [
+    -0.1745329,
+    2.0943951
+   ],
+   "recorded": [
+    -0.095723,
+    1.935972
+   ],
+   "recorded_min_source": "task-07-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-40-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.1745329,
+    2.0943951
+   ]
+  },
+  "r_sharpa_thumb_cmc_aa": {
+   "official": [
+    -0.43633231,
+    0.43633231
+   ],
+   "recorded": [
+    -0.603141,
+    0.129538
+   ],
+   "recorded_min_source": "task-37-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-43-part-000.tar:newton_robot_joint_target",
+   "range": [
+    -0.623141,
+    0.43633231
+   ]
+  },
+  "r_sharpa_thumb_cmc_fe": {
+   "official": [
+    -0.17453293,
+    1.91986218
+   ],
+   "recorded": [
+    -0.174866,
+    1.950605
+   ],
+   "recorded_min_source": "task-50-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-50-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.194866,
+    1.970605
+   ]
+  },
+  "r_sharpa_thumb_ip": {
+   "official": [
+    -0.5235988,
+    1.74532925
+   ],
+   "recorded": [
+    -0.384686,
+    1.246127
+   ],
+   "recorded_min_source": "task-07-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-11-part-000.tar:newton_robot_joint_position",
+   "range": [
+    -0.5235988,
+    1.74532925
+   ]
+  },
+  "r_sharpa_thumb_mcp_fe": {
+   "official": [
+    -0.5235988,
+    1.3962634
+   ],
+   "recorded": [
+    -0.590795,
+    1.396263
+   ],
+   "recorded_min_source": "task-37-part-000.tar:newton_robot_joint_position",
+   "recorded_max_source": "task-07-part-000.tar:newton_robot_joint_target",
+   "range": [
+    -0.610795,
+    1.3962634
+   ]
+  }
+ }
+}

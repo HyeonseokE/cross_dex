@@ -1,0 +1,164 @@
+{
+  "joint1_left": {
+    "kp": 380.0,
+    "kv": 52.0,
+    "armature": 0.009999999776482582,
+    "effort": 140.0
+  },
+  "joint2_left": {
+    "kp": 380.0,
+    "kv": 52.0,
+    "armature": 0.009999999776482582,
+    "effort": 140.0
+  },
+  "joint3_left": {
+    "kp": 300.0,
+    "kv": 44.0,
+    "armature": 0.009999999776482582,
+    "effort": 90.0
+  },
+  "joint4_left": {
+    "kp": 300.0,
+    "kv": 44.0,
+    "armature": 0.009999999776482582,
+    "effort": 90.0
+  },
+  "joint5_left": {
+    "kp": 105.0,
+    "kv": 18.0,
+    "armature": 0.009999999776482582,
+    "effort": 35.0
+  },
+  "joint6_left": {
+    "kp": 105.0,
+    "kv": 18.0,
+    "armature": 0.009999999776482582,
+    "effort": 35.0
+  },
+  "joint7_left": {
+    "kp": 105.0,
+    "kv": 18.0,
+    "armature": 0.009999999776482582,
+    "effort": 35.0
+  },
+  "l_sharpa_thumb_cmc_fe": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_index_mcp_fe": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_middle_mcp_fe": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_ring_mcp_fe": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_pinky_mcp_fe": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_thumb_cmc_aa": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_index_mcp_aa": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_middle_mcp_aa": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_ring_mcp_aa": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_pinky_mcp_aa": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_thumb_mcp_fe": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_index_pip": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_middle_pip": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_ring_pip": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_pinky_pip": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_thumb_ip": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_index_dip": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_middle_dip": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_ring_dip": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  },
+  "l_sharpa_pinky_dip": {
+    "kp": 8.0,
+    "kv": 0.11999999731779099,
+    "armature": 0.0,
+    "effort": 6.0
+  }
+}
