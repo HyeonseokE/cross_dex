@@ -41,11 +41,17 @@ The wrapper replaces only these points with those of the evaluated hand (`eval/t
 `RESULT.json` holds `success` (this hand's points), `orig_success` (the authors' points, an approximation) and the sha256 of the points used.
 Wuji1 and the other four tasks are judged exactly as by the authors.
 
+**For Wuji Hand 2 and Sharpa Wave use this entry for every task.** The authors' evaluator draws the robot for Wuji1: on other hands some tasks get Wuji1 surfaces (`t43`),
+the others an arm without its surfaces, and coloured site markers stay visible. The entry draws the robot as in our demonstration videos (`eval/look.py`): the hand's own model, the authors'
+arm surfaces, no markers. The wrist pictures hide the wrist hardware of both arms, as in all demonstration videos (the authors' evaluator hides only the camera's own side). Pictures only; physics, success checks and time limits do not change, and Wuji1 is drawn as by the authors.
+
+Instructions: by default the authors' draw (20 % the canonical sentence, 80 % one of 32 paraphrases). `CROSSHAND_PROMPT=canonical` always gives the canonical sentence, for policies trained on it alone.
+
 ## Folders
 
 | folder | content |
 |---|---|
-| `eval/` | evaluation entry, judge of t37, checks of the judge |
+| `eval/` | evaluation entry, judge of t37, robot surfaces of the other hands (`look.py`), checks of the judge |
 | `skills/`, `skills/paired/` | shared skills: kinematics, contact IK, collision, following an author demonstration, checks of hand shape (`natural.py`) and camera clearance (`camera_room.py`) |
 | `scripted/` | collection programs, selection and conversion per task |
 | `retarget_skill/` | Wuji1 to other hand references, environment helpers |

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from handson.evaluation import cli
 
-from . import judge
+from . import judge, look, prompt
 
 
 def main():
@@ -16,6 +16,8 @@ def main():
     cli.subprocess = SimpleNamespace(Popen=popen, PIPE=subprocess.PIPE, STDOUT=subprocess.STDOUT)
     if '--worker' in sys.argv:
         judge.install()
+        look.install_look()
+        prompt.install_prompt()
         if os.environ.get('CROSSHAND_GPU'):
             sys.path.append(str(judge.HERE.parent / 'retarget_skill'))
             from envutil import pin_gpu
